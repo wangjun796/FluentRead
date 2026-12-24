@@ -1,0 +1,40 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+contextBridge.exposeInMainWorld('fluentClient', {
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    save: (settings) => ipcRenderer.invoke('settings:save', settings),
+  },
+  service: {
+    test: (service) => ipcRenderer.invoke('service:test', service),
+  },
+  doc: {
+    pickFiles: () => ipcRenderer.invoke('doc:pickFiles'),
+    open: (filePath) => ipcRenderer.invoke('doc:open', filePath),
+    openUrl: (url) => ipcRenderer.invoke('doc:openUrl', url),
+  },
+  translate: {
+    start: (payload) => ipcRenderer.invoke('translate:start', payload),
+    cancel: (jobId) => ipcRenderer.invoke('translate:cancel', jobId),
+    onProgress: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('translate:progress', listener);
+      return () => ipcRenderer.removeListener('translate:progress', listener);
+    },
+  },
+  cache: {
+    get: (payload) => ipcRenderer.invoke('cache:get', payload),
+    save: (payload) => ipcRenderer.invoke('cache:save', payload),
+  },
+  recent: {
+    list: () => ipcRenderer.invoke('recent:list'),
+    add: (entry) => ipcRenderer.invoke('recent:add', entry),
+    remove: (docId) => ipcRenderer.invoke('recent:remove', docId),
+  },
+  export: {
+    html: (payload) => ipcRenderer.invoke('export:html', payload),
+  },
+  shell: {
+    showItem: (target) => ipcRenderer.invoke('shell:showItem', target),
+  },
+});

@@ -1,0 +1,27 @@
+{
+  "name": "fluentread-client",
+  "productName": "FluentRead 客户端",
+  "description": "FluentRead 桌面客户端：本地 PDF 翻译与双语阅读，支持局域网私有部署大模型（OpenAI 兼容接口），可离线使用。",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/",
+    "pack": "electron-builder --dir",
+    "dist:win": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "electron": "^37.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  }
+}

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+  <title>流畅阅读 · 文档翻译</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" id="brand-home">
+      <div class="logo">A<span class="arrow">→</span>中</div>
+      <div class="brand-text">
+        <strong>流畅阅读</strong>
+        <span>文档翻译</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="service-pill" id="service-pill">
+        <span class="dot"></span>
+        <span class="service-name">未配置翻译服务</span>
+        <span class="lang-hint" id="lang-hint">自动检测 → 简体中文</span>
+        <a class="adjust" id="btn-adjust">调整</a>
+      </div>
+      <button class="icon-btn" id="btn-settings" title="设置">⚙ 设置</button>
+    </div>
+  </header>
+
+  <main id="view"></main>
+
+  <div class="modal-mask hidden" id="modal-mask">
+    <div class="modal" id="service-modal">
+      <div class="modal-head">
+        <h3 id="modal-title">添加自定义服务</h3>
+        <button class="icon-btn plain" id="modal-close">✕</button>
+      </div>
+      <label class="field">
+        <span>服务名称</span>
+        <input id="svc-name" placeholder="例如：本地 Ollama" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>接口地址</span>
+        <input id="svc-endpoint" placeholder="http://localhost:11434/v1/chat/completions" autocomplete="off">
+        <em>支持完整 Chat Completions 地址或以 /v1 结尾的 Base URL；模型须支持 Chat Completions</em>
+      </label>
+      <label class="field">
+        <span>API Key <small>可选</small></span>
+        <input id="svc-key" type="password" placeholder="留空表示暂不配置" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>首个模型</span>
+        <input id="svc-model" placeholder="例如：qwen2.5-7b-instruct" autocomplete="off">
+      </label>
+      <div class="modal-test hidden" id="modal-test-result"></div>
+      <div class="modal-foot">
+        <button class="btn ghost" id="modal-test-btn">测试连接</button>
+        <span class="spacer"></span>
+        <button class="btn ghost" id="modal-cancel">取消</button>
+        <button class="btn primary" id="modal-save">保存服务</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

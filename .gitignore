@@ -101,3 +101,7 @@ web-ext.config.ts
 *.sln
 *.sw?
 .continue/
+
+# 构建产物与上传文件
+*.exe
+.uploads/

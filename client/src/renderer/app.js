@@ -37,6 +37,8 @@ const state = {
   visibleMode: 'bilingual', // original | bilingual | translation
   zoom: 1,
   currentPage: 1,
+  pageImages: {}, // 页码 -> file:// PNG（PDF 页面渲染图）
+  renderDone: false,
 };
 
 function esc(s) {
@@ -293,6 +295,10 @@ function renderOnboarding() {
 }
 
 /* ================= 文档进入与翻译 ================= */
+function isPdfDoc() {
+  return Boolean(state.doc && state.doc.pageCount > 0 && /\.pdf$/i.test(state.doc.name || ''));
+}
+
 async function enterReader(autoTranslate) {
   const cached = await api.cache.get({ docId: state.doc.docId, scopeKey: scopeKey() });
   if (cached && cached.length === state.doc.paragraphs.length) {
@@ -300,8 +306,18 @@ async function enterReader(autoTranslate) {
   } else {
     state.translations = new Array(state.doc.paragraphs.length).fill('');
   }
+  state.visibleMode = state.settings.basic.mode || 'bilingual';
+  state.pageImages = {};
+  state.renderDone = false;
   state.view = 'reader';
   render();
+  if (isPdfDoc()) {
+    api.doc.renderPages({
+      docId: state.doc.docId,
+      filePath: state.doc.localPath || state.doc.source,
+      scale: 1.6,
+    });
+  }
   if (autoTranslate) {
     if (!activeService()) { toast('尚未配置翻译服务，请在设置中添加'); return; }
     if (!cached) startTranslation();
@@ -385,6 +401,42 @@ function buildPages() {
   return pages.length ? pages : [{ page: 1, items: [] }];
 }
 
+function renderDstColumn(pg, translating) {
+  return `<div class="page-dst" style="font-size:${state.zoom}em">
+    ${pg.items.map((item) => `<p class="dst">${state.translations[item.index] ? esc(state.translations[item.index]) : (translating ? '<span class="skeleton"></span>' : '<span class="untran">待翻译</span>')}</p>`).join('')}
+    ${pg.items.length ? '' : '<p class="untran">本页无可译文本</p>'}
+  </div>`;
+}
+
+function renderPageBlock(pg, mode, translating) {
+  const hasImage = isPdfDoc();
+  const showImg = mode !== 'translation';
+  const showDst = mode !== 'original';
+  if (hasImage && showImg) {
+    const inner = state.pageImages[pg.page]
+      ? `<img src="${state.pageImages[pg.page]}" alt="第 ${pg.page} 页" style="width:${Math.round(state.zoom * 100)}%">`
+      : `<div class="page-img-placeholder" style="width:${Math.round(state.zoom * 100)}%"><span class="spinner"></span>${state.renderDone ? '本页渲染失败' : `正在渲染第 ${pg.page} 页…`}</div>`;
+    const imgCol = `<div class="page-img" id="page-img-${pg.page}">${inner}</div>`;
+    if (!showDst) {
+      return `<div class="page-block spread single-img" id="page-${pg.page}" data-page="${pg.page}">
+        <div class="page-head">第 ${pg.page} 页</div>${imgCol}</div>`;
+    }
+    return `<div class="page-block spread" id="page-${pg.page}" data-page="${pg.page}">
+      <div class="page-head">第 ${pg.page} 页 · 原文页 / 译文对照</div>
+      <div class="spread-cols">${imgCol}${renderDstColumn(pg, translating)}</div>
+    </div>`;
+  }
+  // 非 PDF（或仅译文模式）：文本栏布局
+  return `<div class="page-block" id="page-${pg.page}" data-page="${pg.page}" style="font-size:${state.zoom}em">
+    <div class="page-head">第 ${pg.page} 页</div>
+    ${pg.items.map((item) => `
+      <div class="para-row ${mode !== 'bilingual' ? 'single' : ''}">
+        ${mode === 'translation' ? '' : `<div class="col src">${esc(item.text)}</div>`}
+        ${mode === 'original' ? '' : `<div class="col dst">${state.translations[item.index] ? esc(state.translations[item.index]) : (translating ? '<span class="skeleton"></span>' : '<span class="untran">待翻译</span>')}</div>`}
+      </div>`).join('')}
+  </div>`;
+}
+
 function renderReader() {
   const doc = state.doc;
   const view = $('#view');
@@ -427,6 +479,8 @@ function renderReader() {
         <div class="dropdown" id="download-dropdown">
           <button class="btn small" id="btn-download">下载 ▾</button>
           <div class="dropdown-menu hidden" id="download-menu">
+            <div class="dropdown-item" data-format="bilingual-pdf">双语对照 (PDF)</div>
+            <div class="dropdown-item" data-format="translation-pdf">仅译文 (PDF)</div>
             <div class="dropdown-item" data-format="bilingual-html">双语对照 (HTML)</div>
             <div class="dropdown-item" data-format="translation-html">仅译文 (HTML)</div>
             <div class="dropdown-item" data-format="translation-txt">仅译文 (TXT)</div>
@@ -449,15 +503,7 @@ function renderReader() {
         </div>
       </aside>
       <div class="doc-viewport" id="doc-viewport">
-        ${pages.map((pg) => `
-          <div class="page-block" id="page-${pg.page}" data-page="${pg.page}" style="font-size:${state.zoom}em">
-            <div class="page-head">第 ${pg.page} 页</div>
-            ${pg.items.map((item) => `
-              <div class="para-row ${mode !== 'bilingual' ? 'single' : ''}">
-                ${mode === 'translation' ? '' : `<div class="col src">${esc(item.text)}</div>`}
-                ${mode === 'original' ? '' : `<div class="col dst">${state.translations[item.index] ? esc(state.translations[item.index]) : (translating ? '<span class="skeleton"></span>' : '<span class="untran">待翻译</span>')}</div>`}
-              </div>`).join('')}
-          </div>`).join('')}
+        ${pages.map((pg) => renderPageBlock(pg, mode, translating)).join('')}
       </div>
     </div>
   </div>`;
@@ -467,7 +513,11 @@ function renderReader() {
 }
 
 function bindReaderEvents(pages, translating) {
-  $('#btn-back').addEventListener('click', () => { state.view = 'home'; render(); });
+  $('#btn-back').addEventListener('click', () => {
+    if (isPdfDoc() && !state.renderDone) api.doc.renderCancel(state.doc.docId);
+    state.view = 'home';
+    render();
+  });
 
   $('#mode-seg').querySelectorAll('button').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -522,6 +572,22 @@ function bindReaderEvents(pages, translating) {
 
 async function doExport(format) {
   const sections = state.doc.paragraphs.map((p, i) => ({ source: p.text, translation: state.translations[i], page: p.page }));
+  if (format === 'bilingual-pdf' || format === 'translation-pdf') {
+    if (sections.every((s) => !s.translation || !s.translation.trim())) {
+      toast('尚无译文，请先完成翻译');
+      return;
+    }
+    toast('正在生成 PDF…');
+    const result = await api.export.pdf({
+      name: state.doc.name,
+      format: format === 'bilingual-pdf' ? 'bilingual' : 'translation',
+      sections,
+      pageImages: state.pageImages,
+    });
+    if (result.ok) toast(`已导出：${result.filePath}`);
+    else if (result.error) toast(result.error);
+    return;
+  }
   const result = await api.export.save({ name: state.doc.name, format, sections });
   if (result.ok) toast(`已导出：${result.filePath}`);
   else if (result.error) toast(result.error);
@@ -740,7 +806,32 @@ async function init() {
       updateProgressDom();
     }
   });
+  api.render.onPage(({ docId, page, fileUrl }) => {
+    if (!state.doc || state.doc.docId !== docId) return;
+    state.pageImages[page] = fileUrl;
+    if (state.view !== 'reader') return;
+    const holder = document.getElementById(`page-img-${page}`);
+    if (holder) holder.innerHTML = `<img src="${fileUrl}" alt="第 ${page} 页" style="width:${Math.round(state.zoom * 100)}%">`;
+  });
+  api.render.onDone(({ docId }) => {
+    if (state.doc && state.doc.docId === docId) state.renderDone = true;
+  });
+  api.render.onError(({ error }) => {
+    state.renderDone = true;
+    toast(`页面渲染失败：${error}`);
+  });
   render();
+  // 冒烟钩子：?smokePdf=<路径> 时自动打开文档并进入阅读器（打包产物 E2E 验证用）。
+  const smokePdf = new URLSearchParams(window.location.search).get('smokePdf');
+  if (smokePdf) {
+    try {
+      const doc = await api.doc.open(smokePdf);
+      enterOnboarding(doc);
+      await enterReader(false);
+    } catch (error) {
+      console.error('SMOKE_OPEN_FAIL', error);
+    }
+  }
 }
 
 init();

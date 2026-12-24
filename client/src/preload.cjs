@@ -13,6 +13,25 @@ contextBridge.exposeInMainWorld('fluentClient', {
     pickFiles: () => ipcRenderer.invoke('doc:pickFiles'),
     open: (filePath) => ipcRenderer.invoke('doc:open', filePath),
     openUrl: (url) => ipcRenderer.invoke('doc:openUrl', url),
+    renderPages: (payload) => ipcRenderer.invoke('doc:renderPages', payload),
+    renderCancel: (docId) => ipcRenderer.invoke('doc:renderCancel', docId),
+  },
+  render: {
+    onPage: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('render:page', listener);
+      return () => ipcRenderer.removeListener('render:page', listener);
+    },
+    onDone: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('render:done', listener);
+      return () => ipcRenderer.removeListener('render:done', listener);
+    },
+    onError: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('render:error', listener);
+      return () => ipcRenderer.removeListener('render:error', listener);
+    },
   },
   translate: {
     start: (payload) => ipcRenderer.invoke('translate:start', payload),
@@ -34,6 +53,7 @@ contextBridge.exposeInMainWorld('fluentClient', {
   },
   export: {
     save: (payload) => ipcRenderer.invoke('export:save', payload),
+    pdf: (payload) => ipcRenderer.invoke('export:pdf', payload),
   },
   shell: {
     showItem: (target) => ipcRenderer.invoke('shell:showItem', target),

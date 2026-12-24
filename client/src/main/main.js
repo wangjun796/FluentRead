@@ -2,9 +2,10 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, documentId } from './store.js';
 import { extractPdfParagraphs, extractTextFile } from './pdf.js';
+import { renderPdfPages, pagesDirFor } from './render.js';
 import { translateParagraphs, testService } from './translate.js';
 import { normalizeChatEndpoint } from './translate-core.js';
 
@@ -16,6 +17,7 @@ const TEXT_EXT = new Set(['.txt', '.md', '.markdown']);
 let store = null;
 let mainWindow = null;
 const jobs = new Map();
+const renderJobs = new Map();
 
 export const DEFAULT_SETTINGS = {
   version: 1,
@@ -29,7 +31,7 @@ export const DEFAULT_SETTINGS = {
   activeServiceId: null,
 };
 
-function createWindow() {
+function createWindow(loadOptions) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -45,7 +47,7 @@ function createWindow() {
       sandbox: true,
     },
   });
-  mainWindow.loadFile(path.join(RENDERER_DIR, 'index.html'));
+  mainWindow.loadFile(path.join(RENDERER_DIR, 'index.html'), loadOptions);
   mainWindow.setMenuBarVisibility(false);
   mainWindow.on('closed', () => { mainWindow = null; });
 }
@@ -89,6 +91,40 @@ function registerIpc() {
 
   ipcMain.handle('doc:openUrl', async (_event, url) => {
     return openUrlFile(url);
+  });
+
+  // 后台把 PDF 每页渲染成 PNG，逐页推送给阅读器（左页图 + 右译文双栏）
+  ipcMain.handle('doc:renderPages', async (_event, { docId, filePath, scale }) => {
+    const outDir = pagesDirFor(app.getPath('userData'), docId);
+    const job = { cancelled: false };
+    renderJobs.set(docId, job);
+    const send = (channel, payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+    };
+    renderPdfPages(filePath, outDir, {
+      scale: scale || 1.6,
+      isCancelled: () => job.cancelled,
+      onProgress: ({ done }) => {
+        send('render:page', {
+          docId,
+          page: done,
+          fileUrl: pathToFileURL(path.join(outDir, `page-${done}.png`)).href,
+        });
+      },
+    }).then((result) => {
+      if (!job.cancelled) send('render:done', { docId, pageCount: result.pageCount });
+    }).catch((error) => {
+      send('render:error', { docId, error: String(error?.message || error) });
+    }).finally(() => {
+      renderJobs.delete(docId);
+    });
+    return { ok: true };
+  });
+
+  ipcMain.handle('doc:renderCancel', (_event, docId) => {
+    const job = renderJobs.get(docId);
+    if (job) job.cancelled = true;
+    return true;
   });
 
   ipcMain.handle('translate:start', async (event, { jobId, service, paragraphs, targetLang, concurrency, docId, scopeKey, existing }) => {
@@ -159,6 +195,35 @@ function registerIpc() {
     return { ok: true, filePath: result.filePath };
   });
 
+  // PDF 导出：双语=每源页一页横版（左原文页图/右译文），译文=竖版连续文本
+  ipcMain.handle('export:pdf', async (_event, { name, format, sections, pageImages }) => {
+    const baseName = name.replace(/\.[^.]+$/, '');
+    const bilingual = format === 'bilingual';
+    const title = bilingual ? '双语对照' : '译文';
+    const html = bilingual
+      ? await buildBilingualPdfHtml(name, sections, pageImages || {})
+      : buildTranslationPdfHtml(name, sections);
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: `导出${title}`,
+      defaultPath: `${baseName}-${title}.pdf`,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (result.canceled || !result.filePath) return { ok: false };
+    const tempDir = path.join(app.getPath('userData'), 'export');
+    await fs.mkdir(tempDir, { recursive: true });
+    const tempHtml = path.join(tempDir, `export-${Date.now()}.html`);
+    await fs.writeFile(tempHtml, html, 'utf8');
+    try {
+      const buffer = await printHtmlToPdf(tempHtml, { landscape: bilingual });
+      await fs.writeFile(result.filePath, buffer);
+      return { ok: true, filePath: result.filePath };
+    } catch (error) {
+      return { ok: false, error: `PDF 生成失败：${String(error?.message || error)}` };
+    } finally {
+      await fs.unlink(tempHtml).catch(() => {});
+    }
+  });
+
   ipcMain.handle('shell:showItem', (_event, target) => shell.showItemInFolder(target));
 }
 
@@ -178,6 +243,7 @@ async function openLocalFile(filePath) {
     docId: id,
     name: path.basename(filePath),
     source: filePath,
+    localPath: filePath,
     kind: 'file',
     size: stat.size,
     pageCount: parsed.pageCount,
@@ -296,6 +362,104 @@ function buildTranslationText(sections) {
   return sections.map((s) => s.translation || '').filter(Boolean).join('\n\n') + '\n';
 }
 
+// 隐藏窗口加载临时 HTML 后 printToPDF，导出真正的 PDF 文件
+async function printHtmlToPdf(htmlFile, { landscape = false } = {}) {
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true, contextIsolation: true },
+  });
+  try {
+    await win.loadFile(htmlFile);
+    const buffer = await win.webContents.printToPDF({
+      landscape,
+      printBackground: true,
+      printScaling: 100,
+      topMargin: 0.3,
+      bottomMargin: 0.3,
+      leftMargin: 0.35,
+      rightMargin: 0.35,
+    });
+    return Buffer.from(buffer);
+  } finally {
+    win.destroy();
+  }
+}
+
+const PDF_BASE_CSS = `
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;color:#1f2329;line-height:1.7}
+p{margin:0 0 4mm}
+`;
+
+async function buildBilingualPdfHtml(name, sections, pageImages) {
+  const pages = groupSectionsByPage(sections);
+  const spreads = [];
+  for (const pg of pages) {
+    const fileUrl = pageImages[pg.page];
+    let left = null;
+    if (fileUrl) {
+      try {
+        const buf = await fs.readFile(fileURLToPath(fileUrl));
+        left = `<div class="col left"><img src="data:image/png;base64,${buf.toString('base64')}" alt="第 ${pg.page} 页"></div>`;
+      } catch {
+        left = null;
+      }
+    }
+    if (!left) {
+      left = `<div class="col left src-text">${pg.items.map((s) => `<p>${escapeHtml(s.source)}</p>`).join('')}</div>`;
+    }
+    const right = `<div class="col right">${pg.items.map((s) => `<p>${escapeHtml(s.translation || '')}</p>`).join('')}</div>`;
+    spreads.push(`<section class="spread">${left}${right}</section>`);
+  }
+  return `<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(name)} · 双语对照</title>
+<style>
+${PDF_BASE_CSS}
+.spread{display:flex;break-after:page;page-break-after:always}
+.spread:last-child{break-after:auto;page-break-after:auto}
+.col{width:50%;padding:2mm 4mm}
+.col.left{border-right:1px solid #e6e8eb}
+.col.left img{width:100%;max-height:185mm;object-fit:contain;display:block}
+.col.left.src-text{font-size:10.5pt;color:#6b7280}
+.col.right{font-size:11.5pt}
+</style>
+</head>
+<body>${spreads.join('\n')}</body>
+</html>`;
+}
+
+function buildTranslationPdfHtml(name, sections) {
+  const pages = groupSectionsByPage(sections);
+  const body = pages.map((pg) => `
+    <section class="pg">
+      <div class="pg-head">第 ${pg.page} 页</div>
+      ${pg.items.map((s) => `<p>${escapeHtml(s.translation || '')}</p>`).join('')}
+    </section>`).join('\n');
+  return `<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(name)} · 译文</title>
+<style>
+${PDF_BASE_CSS}
+.doc-head{margin-bottom:6mm;border-bottom:2px solid #e5446d;padding-bottom:3mm}
+.doc-head h1{font-size:16pt;margin:0}
+.pg{margin-bottom:5mm}
+.pg-head{font-size:9pt;color:#9ca3af;border-bottom:1px dashed #e6e8eb;margin-bottom:2.5mm;padding-bottom:1mm}
+p{font-size:11.5pt}
+</style>
+</head>
+<body>
+<div class="doc-head"><h1>${escapeHtml(name)}</h1></div>
+${body}
+</body>
+</html>`;
+}
+
 async function bootstrap() {
   await app.whenReady();
   // 自测冒烟钩子：设置 FLUENTREAD_SMOKE_PDF 后仅解析该 PDF 并退出，用于打包产物验证。
@@ -309,6 +473,53 @@ async function bootstrap() {
   }
   store = createStore(app.getPath('userData'));
   registerIpc();
+  // 阅读器端到端冒烟：FLUENTREAD_SMOKE_READER=<pdf 路径>，自动打开文档进入阅读器并校验页面渲染。
+  if (process.env.FLUENTREAD_SMOKE_READER) {
+    const pdfPath = process.env.FLUENTREAD_SMOKE_READER;
+    createWindow({ query: { smokePdf: pdfPath } });
+    mainWindow.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        try {
+          const report = await mainWindow.webContents.executeJavaScript(`({
+            view: document.querySelector('#view .reader') ? 'reader' : 'other',
+            spreads: document.querySelectorAll('.page-block.spread').length,
+            imgs: document.querySelectorAll('.page-img img').length,
+            dstCols: document.querySelectorAll('.page-dst').length,
+            pdfItems: document.querySelectorAll('#download-menu .dropdown-item').length,
+          })`);
+          console.log('READER_SMOKE ' + JSON.stringify(report));
+          const ok = report.view === 'reader' && report.spreads > 0 && report.imgs > 0 && report.dstCols > 0 && report.pdfItems >= 6;
+          console.log(ok ? 'READER_SMOKE_OK' : 'READER_SMOKE_FAIL');
+          if (process.env.FLUENTREAD_SMOKE_SHOT) {
+            const image = await mainWindow.webContents.capturePage();
+            await fs.writeFile(process.env.FLUENTREAD_SMOKE_SHOT, image.toPNG());
+            console.log('SHOT_SAVED ' + process.env.FLUENTREAD_SMOKE_SHOT);
+          }
+          if (process.env.FLUENTREAD_SMOKE_EXPORT_DIR) {
+            const opened = await openLocalFile(pdfPath);
+            const outDir = pagesDirFor(app.getPath('userData'), opened.docId);
+            const pageImages = {};
+            for (let i = 1; i <= opened.pageCount; i += 1) {
+              pageImages[i] = pathToFileURL(path.join(outDir, `page-${i}.png`)).href;
+            }
+            const sections = opened.paragraphs.map((p) => ({ source: p.text, translation: p.text.slice(0, 60), page: p.page }));
+            const html = await buildBilingualPdfHtml(opened.name, sections, pageImages);
+            const tempHtml = path.join(app.getPath('userData'), 'smoke-bilingual.html');
+            await fs.writeFile(tempHtml, html, 'utf8');
+            const buf = await printHtmlToPdf(tempHtml, { landscape: true });
+            await fs.mkdir(process.env.FLUENTREAD_SMOKE_EXPORT_DIR, { recursive: true });
+            const outPdf = path.join(process.env.FLUENTREAD_SMOKE_EXPORT_DIR, 'smoke-bilingual.pdf');
+            await fs.writeFile(outPdf, buf);
+            console.log(`EXPORT_SMOKE bytes=${buf.length} path=${outPdf}`);
+          }
+        } catch (error) {
+          console.log('READER_SMOKE_ERROR ' + String(error?.message || error));
+        }
+        app.exit(0);
+      }, 8000);
+    });
+    return;
+  }
   createWindow();
   app.on('window-all-closed', () => app.quit());
   app.on('activate', () => { if (!mainWindow) createWindow(); });

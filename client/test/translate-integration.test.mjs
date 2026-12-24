@@ -107,3 +107,27 @@ test('进度回调按段落推进', async () => {
   assert.equal(last.done, last.total, '最终进度应完成');
   server.close();
 });
+
+test('existing 参数跳过已翻译段落（继续翻译）', async () => {
+  let requested = [];
+  const server = await startMockServer(async (payload) => {
+    const user = payload.messages.find((m) => m.role === 'user').content;
+    if (user.startsWith('Translate every')) {
+      const origin = JSON.parse(user.split('\n\n')[1]);
+      requested = requested.concat(origin.map(([, t]) => t));
+      return { choices: [{ message: { content: JSON.stringify(origin.map(([i, t]) => [i, '译' + t])) } }] };
+    }
+    requested.push(user.split('\n\n')[1]);
+    return { choices: [{ message: { content: '译' + user.split('\n\n')[1] } }] };
+  });
+  const existing = ['已译A', '', '已译C', '', ''];
+  const { results } = await translateParagraphs(baseService(server.address().port),
+    ['A', 'B', 'C', 'D', 'E'], 'zh-CN', { existing });
+  assert.equal(results[0], '已译A', '已有译文保留');
+  assert.equal(results[2], '已译C', '已有译文保留');
+  assert.ok(results[1], 'B 已翻译');
+  assert.ok(results[3], 'D 已翻译');
+  assert.ok(results[4], 'E 已翻译');
+  assert.ok(!requested.includes('A') && !requested.includes('C'), '已翻译段落不应再次请求');
+  server.close();
+});

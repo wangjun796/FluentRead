@@ -29,8 +29,14 @@ const run = async () => {
       const type = await win.webContents.executeJavaScript('typeof window.fluentClient');
       const hasSettings = await win.webContents.executeJavaScript('typeof window.fluentClient?.settings?.get');
       const hasTranslate = await win.webContents.executeJavaScript('typeof window.fluentClient?.translate?.start');
-      console.log(`PRELOAD_SMOKE fluentClient=${type} settings.get=${hasSettings} translate.start=${hasTranslate}`);
-      console.log(type === 'object' && hasSettings === 'function' && hasTranslate === 'function' ? 'PRELOAD_SMOKE_OK' : 'PRELOAD_SMOKE_FAIL');
+      const hasExport = await win.webContents.executeJavaScript('typeof window.fluentClient?.export?.save');
+      // 等待 app.js 异步 init 完成（settings.get / recent.list）
+      await new Promise((r) => setTimeout(r, 400));
+      const rendered = await win.webContents.executeJavaScript(
+        "Boolean(document.querySelector('#view .home-main')) && document.querySelector('#view').textContent.length > 0");
+      console.log(`PRELOAD_SMOKE fluentClient=${type} settings.get=${hasSettings} translate.start=${hasTranslate} export.save=${hasExport} homeRendered=${rendered}`);
+      const ok = type === 'object' && hasSettings === 'function' && hasTranslate === 'function' && hasExport === 'function' && rendered;
+      console.log(ok ? 'PRELOAD_SMOKE_OK' : 'PRELOAD_SMOKE_FAIL');
     } catch (e) {
       console.log('PRELOAD_SMOKE_ERROR ' + e.message);
     }

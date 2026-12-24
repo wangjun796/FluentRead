@@ -100,9 +100,17 @@ export async function translateParagraphs(service, paragraphs, targetLang, {
   concurrency = BATCH_CONCURRENCY,
   itemLimit = BATCH_ITEM_LIMIT,
   characterLimit = BATCH_CHARACTER_LIMIT,
+  existing,
 } = {}) {
-  const queue = paragraphs.map((text, index) => ({ index, text })).filter((s) => s.text && s.text.trim());
   const results = new Array(paragraphs.length).fill('');
+  if (existing) {
+    for (let i = 0; i < paragraphs.length; i += 1) {
+      if (existing[i] && String(existing[i]).trim()) results[i] = existing[i];
+    }
+  }
+  const queue = paragraphs
+    .map((text, index) => ({ index, text }))
+    .filter((s) => s.text && s.text.trim() && !results[s.index]);
   const totalCount = queue.length;
   let done = 0;
   let invalidCount = 0;

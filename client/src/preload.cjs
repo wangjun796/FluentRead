@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld('fluentClient', {
     remove: (docId) => ipcRenderer.invoke('recent:remove', docId),
   },
   export: {
-    html: (payload) => ipcRenderer.invoke('export:html', payload),
+    save: (payload) => ipcRenderer.invoke('export:save', payload),
   },
   shell: {
     showItem: (target) => ipcRenderer.invoke('shell:showItem', target),

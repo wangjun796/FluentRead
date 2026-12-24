@@ -334,16 +334,26 @@ async function startTranslation() {
   updateProgressDom();
   const btn = $('#btn-retranslate');
   if (btn) btn.textContent = '翻译中…';
-  const result = await api.translate.start({
-    jobId,
-    service: svc,
-    paragraphs: state.doc.paragraphs.map((p) => p.text),
-    targetLang: state.settings.basic.targetLang,
-    concurrency: state.settings.basic.concurrency,
-    docId: state.doc.docId,
-    scopeKey: scopeKey(),
-    existing: state.translations,
-  });
+  let result;
+  try {
+    result = await api.translate.start({
+      jobId,
+      service: svc,
+      paragraphs: state.doc.paragraphs.map((p) => p.text),
+      targetLang: state.settings.basic.targetLang,
+      concurrency: state.settings.basic.concurrency,
+      docId: state.doc.docId,
+      scopeKey: scopeKey(),
+      existing: state.translations,
+    });
+  } catch (error) {
+    if (state.jobId !== jobId) return;
+    state.jobId = null;
+    state.progress = null;
+    toast(`翻译失败：${error.message || error}`);
+    render();
+    return;
+  }
   if (state.jobId !== jobId) return;
   state.jobId = null;
   state.progress = null;
@@ -376,8 +386,10 @@ function updateProgressDom() {
   const done = state.baseDone + (p.done || 0);
   const total = p.total || state.doc.paragraphs.length;
   const pct = total ? Math.round((done / total) * 100) : 0;
-  wrap.querySelector('.progress-fill').style.width = `${pct}%`;
-  wrap.querySelector('.progress-text').innerHTML =
+  const fill = wrap.querySelector('.progress-fill');
+  if (fill) fill.style.width = `${pct}%`;
+  const text = wrap.querySelector('.progress-text');
+  if (text) text.innerHTML =
     `<span>${done >= total ? '翻译完成' : '正在翻译'} ${done}/${total} 个文本段落（${pct}%）</span>`;
 }
 
@@ -458,6 +470,7 @@ function renderReader() {
         <div class="status ${translating ? 'busy' : (translatedCount >= totalCount && totalCount ? 'done' : '')}">${statusText}</div>
         <div class="progress-wrap" id="progress-wrap">
           <div class="progress-track"><div class="progress-fill"></div></div>
+          <div class="progress-text"></div>
         </div>
       </div>
       <div class="rt-center">

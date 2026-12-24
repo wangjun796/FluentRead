@@ -476,6 +476,56 @@ async function bootstrap() {
   // 阅读器端到端冒烟：FLUENTREAD_SMOKE_READER=<pdf 路径>，自动打开文档进入阅读器并校验页面渲染。
   if (process.env.FLUENTREAD_SMOKE_READER) {
     const pdfPath = process.env.FLUENTREAD_SMOKE_READER;
+    // 可选：FLUENTREAD_SMOKE_TRANSLATE=1 时内置 mock OpenAI 兼容服务并验证“开始翻译”按钮
+    let mockPort = 0;
+    if (process.env.FLUENTREAD_SMOKE_TRANSLATE === '1') {
+      const http = await import('node:http');
+      const server = http.createServer((req, res) => {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => {
+          let content = '[]';
+          try {
+            const payload = JSON.parse(body);
+            const messages = payload.messages || [];
+            const prompt = String(messages[messages.length - 1]?.content || '');
+            const start = prompt.indexOf('[[');
+            let pairs = [];
+            if (start >= 0) {
+              let depth = 0; let end = -1; let inStr = false; let prev = '';
+              for (let i = start; i < prompt.length; i += 1) {
+                const ch = prompt[i];
+                if (inStr) {
+                  if (ch === '"' && prev !== '\\') inStr = false;
+                } else if (ch === '"') inStr = true;
+                else if (ch === '[') depth += 1;
+                else if (ch === ']') { depth -= 1; if (depth === 0) { end = i; break; } }
+                prev = ch;
+              }
+              if (end > start) pairs = JSON.parse(prompt.slice(start, end + 1));
+            }
+            content = JSON.stringify(pairs.map(([i, t]) => [i, `译:${String(t).slice(0, 24)}`]));
+            console.log(`MOCK_REQ bodyLen=${body.length} start=${start} pairs=${pairs.length}`);
+          } catch (error) {
+            console.log('MOCK_ERR ' + String(error?.message || error) + ' bodyLen=' + body.length + ' head=' + body.slice(0, 120));
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }));
+        });
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      mockPort = server.address().port;
+      const settings = getSettings();
+      settings.services = [{
+        id: 'svc-smoke',
+        name: 'Mock 服务',
+        endpoint: `http://127.0.0.1:${mockPort}/v1/chat/completions`,
+        apiKey: '',
+        model: 'mock-model',
+      }];
+      settings.activeServiceId = 'svc-smoke';
+      store.saveSettings(settings);
+    }
     createWindow({ query: { smokePdf: pdfPath } });
     mainWindow.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
@@ -494,6 +544,18 @@ async function bootstrap() {
             const image = await mainWindow.webContents.capturePage();
             await fs.writeFile(process.env.FLUENTREAD_SMOKE_SHOT, image.toPNG());
             console.log('SHOT_SAVED ' + process.env.FLUENTREAD_SMOKE_SHOT);
+          }
+          if (process.env.FLUENTREAD_SMOKE_TRANSLATE === '1') {
+            await mainWindow.webContents.executeJavaScript(
+              "document.querySelector('#btn-retranslate')?.click(); true");
+            await new Promise((resolve) => setTimeout(resolve, 6000));
+            const trans = await mainWindow.webContents.executeJavaScript(`({
+              done: [...document.querySelectorAll('.page-dst p.dst, .para-row .col.dst')].filter((p) => p.textContent.startsWith('译:')).length,
+              progressShown: Boolean(document.querySelector('#progress-wrap')?.classList.contains('show')),
+              status: document.querySelector('.status')?.textContent || '',
+            })`);
+            console.log('TRANS_SMOKE ' + JSON.stringify(trans));
+            console.log(trans.done > 0 && !trans.progressShown ? 'TRANS_SMOKE_OK' : 'TRANS_SMOKE_FAIL');
           }
           if (process.env.FLUENTREAD_SMOKE_EXPORT_DIR) {
             const opened = await openLocalFile(pdfPath);

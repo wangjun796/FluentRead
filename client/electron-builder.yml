@@ -13,5 +13,4 @@ win:
   artifactName: FluentRead-Client-${version}-portable.exe
 portable:
   artifactName: FluentRead-Client-${version}-portable.exe
-electronDist: .cache/electron-win
 npmRebuild: false

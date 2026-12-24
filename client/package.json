@@ -8,7 +8,7 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.mjs\"",
     "pack": "electron-builder --dir",
     "dist:win": "electron-builder --win portable"
   },

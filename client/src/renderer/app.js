@@ -221,6 +221,8 @@ async function startTranslation() {
   state.jobId = jobId;
   state.progress = { done: 0, total: state.doc.paragraphs.length };
   updateProgressDom();
+  const btn = $('#btn-retranslate');
+  if (btn) btn.textContent = '翻译中…';
   const result = await api.translate.start({
     jobId,
     service: svc,

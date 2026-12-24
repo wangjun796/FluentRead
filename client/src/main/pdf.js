@@ -1,31 +1,29 @@
 // 使用 pdfjs-dist legacy 构建在主进程（Node）中解析 PDF 文本。
 import fs from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { paragraphsFromPage } from './pdf-core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 async function loadPdfJs() {
-  // 优先 legacy 构建（Node 兼容）
+  const require = createRequire(import.meta.url);
+  // 优先用 require.resolve 解析实际路径（能正确处理 Electron asarUnpack 重定向），
+  // 其次回退到包名 import 与 node_modules 相对路径。
   const candidates = [
-    'pdfjs-dist/legacy/build/pdf.mjs',
-    'pdfjs-dist/build/pdf.mjs',
+    () => require.resolve('pdfjs-dist/legacy/build/pdf.mjs'),
+    () => require.resolve('pdfjs-dist/build/pdf.mjs'),
+    () => path.resolve(here, '../../node_modules/pdfjs-dist/legacy/build/pdf.mjs'),
   ];
   let lastError = null;
-  for (const spec of candidates) {
+  for (const resolve of candidates) {
     try {
-      return await import(spec);
+      const resolved = resolve();
+      return await import(pathToFileURL(resolved).href);
     } catch (error) {
       lastError = error;
     }
-  }
-  // 兜底：直接解析 node_modules 路径（asar 打包内）
-  try {
-    const direct = path.resolve(here, '../../node_modules/pdfjs-dist/legacy/build/pdf.mjs');
-    return await import('file://' + direct);
-  } catch (error) {
-    lastError = error;
   }
   throw lastError || new Error('无法加载 pdfjs-dist');
 }

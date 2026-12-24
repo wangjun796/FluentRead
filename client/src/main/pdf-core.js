@@ -1,9 +1,9 @@
 // PDF 文本段落化纯函数：将 pdf.js 的 textContent items 归并为阅读段落。
-// items 形如 { str, x, y, h }（y 为页面坐标，越大越靠下由调用方统一处理）。
+// 统一约定：所有函数内部的 y 坐标「向下为正」（越大越靠下），阅读顺序 = y 升序。
+// pdf.js 的 transform[5] 为「向上为正」，故在 normalizeItems 中取负统一。
 
 const LINE_Y_TOLERANCE = 2.5;      // 同一行 y 差容忍（相对字号）
 const PARAGRAPH_GAP_RATIO = 1.9;   // 行间距超过字号该倍数视为新段落
-const SENTENCE_END = /[.!?。！？…”"\')]$/;
 
 export function normalizeItems(rawItems) {
   const items = [];
@@ -18,7 +18,7 @@ export function normalizeItems(rawItems) {
     items.push({
       str,
       x: transform[4],
-      y: transform[5],
+      y: -transform[5],
       h: Math.abs(transform[3]) || Math.abs(it.height) || 10,
       trailingSpace: false,
     });
@@ -26,9 +26,9 @@ export function normalizeItems(rawItems) {
   return items;
 }
 
-// 先按 y 聚成行，行内按 x 排序拼接
+// 先按 y 聚成行（升序：从上到下），行内按 x 排序拼接
 export function groupItemsIntoLines(items) {
-  const sorted = [...items].sort((a, b) => (b.y - a.y) || (a.x - b.x));
+  const sorted = [...items].sort((a, b) => (a.y - b.y) || (a.x - b.x));
   const lines = [];
   for (const item of sorted) {
     const last = lines[lines.length - 1];
@@ -46,8 +46,14 @@ export function groupItemsIntoLines(items) {
     line.items.sort((a, b) => a.x - b.x);
     let text = '';
     for (const it of line.items) {
+      if (text) {
+        const prev = text[text.length - 1];
+        const curr = it.str[0];
+        // 英文词之间且无现成空格/中文相邻时补空格
+        const gapNeeded = !/[\s\u4e00-\u9fff]/.test(prev) && !/[\s\u4e00-\u9fff]/.test(curr);
+        if (gapNeeded) text += ' ';
+      }
       text += it.str;
-      if (it.trailingSpace && !/\s$/.test(text)) text += ' ';
     }
     return { y: line.y, h: line.h, text: text.replace(/\s+/g, ' ').trim() };
   }).filter((line) => line.text);
@@ -56,11 +62,12 @@ export function groupItemsIntoLines(items) {
 function joinLines(a, b) {
   // 连字符断词合并：exam- + ple -> example
   if (/[-‐-‑]$/.test(a) && /^[a-z]/i.test(b)) return a.slice(0, -1) + b;
-  const needSpace = /[\u4e00-\u9fff]$/.test(a) || /^[\u4e00-\u9fff]/.test(b) || /[.!?。！？,;]$/.test(a) || /^\d/.test(b);
-  return needSpace ? a + b : a + ' ' + b;
+  // 中文相接不加空格，其余（英文词间）加空格
+  const noSpace = /[\u4e00-\u9fff]$/.test(a) || /^[\u4e00-\u9fff]/.test(b);
+  return noSpace ? a + b : a + ' ' + b;
 }
 
-// 行序列归并为段落
+// 行序列归并为段落（lines 已按阅读顺序、y 向下为正）
 export function linesIntoParagraphs(lines) {
   const paragraphs = [];
   let current = null;
@@ -73,12 +80,11 @@ export function linesIntoParagraphs(lines) {
     if (!current) {
       current = line.text;
     } else {
-      const gap = prevLine ? line.y - prevLine.y : 0; // 调用方已将 y 翻转为向下为正
+      const gap = prevLine ? line.y - prevLine.y : 0;
       const size = Math.max(prevLine?.h || line.h, 6);
       const bigGap = gap > size * PARAGRAPH_GAP_RATIO;
       const sizeChanged = Math.abs((prevLine?.h || 0) - line.h) > Math.max(prevLine?.h || line.h, 1) * 0.3;
-      const sentenceBreak = prevLine ? SENTENCE_END.test(prevLine.text) && gap > size * 0.65 : false;
-      if (bigGap || sizeChanged || sentenceBreak) {
+      if (bigGap || sizeChanged) {
         flush();
         current = line.text;
       } else {
@@ -103,8 +109,5 @@ export function filterNoiseParagraphs(paragraphs) {
 export function paragraphsFromPage(rawItems) {
   const items = normalizeItems(rawItems);
   const lines = groupItemsIntoLines(items);
-  // pdf.js 坐标 y 向上为正，转为向下为正便于顺序处理
-  lines.sort((a, b) => a.y - b.y);
-  const flipped = lines.map((l) => ({ ...l, y: -l.y }));
-  return filterNoiseParagraphs(linesIntoParagraphs(flipped));
+  return filterNoiseParagraphs(linesIntoParagraphs(lines));
 }

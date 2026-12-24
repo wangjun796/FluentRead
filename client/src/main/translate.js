@@ -103,12 +103,13 @@ export async function translateParagraphs(service, paragraphs, targetLang, {
 } = {}) {
   const queue = paragraphs.map((text, index) => ({ index, text })).filter((s) => s.text && s.text.trim());
   const results = new Array(paragraphs.length).fill('');
+  const totalCount = queue.length;
   let done = 0;
   let invalidCount = 0;
   const workers = Math.max(1, Math.min(concurrency, queue.length || 1));
 
   const report = () => {
-    if (onProgress) onProgress({ done, total: queue.length });
+    if (onProgress) onProgress({ done, total: totalCount });
   };
 
   async function translateOne(item) {

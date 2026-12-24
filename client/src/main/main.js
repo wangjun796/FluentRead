@@ -39,7 +39,7 @@ function createWindow() {
     backgroundColor: '#f6f7f9',
     autoHideMenuBar: true,
     webPreferences: {
-      preload: path.join(here, '../preload.js'),
+      preload: path.join(here, '../preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -232,6 +232,15 @@ ${body}
 
 async function bootstrap() {
   await app.whenReady();
+  // 自测冒烟钩子：设置 FLUENTREAD_SMOKE_PDF 后仅解析该 PDF 并退出，用于打包产物验证。
+  if (process.env.FLUENTREAD_SMOKE_PDF) {
+    const { extractPdfParagraphs } = await import('./pdf.js');
+    const result = await extractPdfParagraphs(process.env.FLUENTREAD_SMOKE_PDF);
+    console.log(`SMOKE_OK pages=${result.pageCount} paragraphs=${result.paragraphs.length}`);
+    console.log('SMOKE_FIRST=' + JSON.stringify((result.paragraphs[0] || {}).text));
+    app.exit(0);
+    return;
+  }
   store = createStore(app.getPath('userData'));
   registerIpc();
   createWindow();

@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron';
+// preload（CommonJS）：sandbox 模式下仅支持 require，暴露最小化 IPC 桥接。
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('fluentClient', {
   settings: {

@@ -1,0 +1,136 @@
+// 桌面壳品牌与主题定制：以注入方式改造插件文档页（不修改插件源码）。
+// 1) 去页脚（让语言更近/开源项目） 2) 品牌改名换图标 3) 靛蓝配色 4) 修复“设置”打不开（Electron 无 chrome.tabs.create）
+const BRAND = 'TranslateDoc';
+// 需要替换掉的旧品牌字样（文本节点 / title 全量替换）
+const OLD_NAMES = ['流畅阅读', 'FluentRead', 'FluentDoc'];
+
+const THEME_CSS = `
+:root {
+  --brand: #6366f1 !important;
+  --brand-strong: #818cf8 !important;
+  --brand-soft: rgba(99, 102, 241, .16) !important;
+  --fr-color-brand-action: #4f46e5 !important;
+  --fr-color-brand-action-hover: #6366f1 !important;
+  --fr-color-brand-action-gradient: linear-gradient(135deg, #6366f1, #4338ca) !important;
+  --fr-color-brand-action-gradient-hover: linear-gradient(135deg, #818cf8, #4f46e5) !important;
+  --fr-shadow-brand-action: 0 4px 14px rgba(79, 70, 229, .24) !important;
+  --fr-shadow-brand-action-hover: 0 5px 16px rgba(79, 70, 229, .32) !important;
+}
+`;
+
+const BRAND_JS = `(() => {
+  if (window.__fluentdocShell) {
+    // 已初始化过：仅重跑一次应用（Vue 可能晚渲染）
+    if (window.__fluentdocApply) window.__fluentdocApply();
+    return;
+  }
+  window.__fluentdocShell = true;
+  var BRAND = '${BRAND}';
+  var IS_OPTIONS = location.pathname.indexOf('options.html') >= 0;
+  var ICON_SVG = '<svg class="fd-brand-icon" viewBox="0 0 48 48" width="26" height="26" aria-hidden="true">' +
+    '<defs><linearGradient id="fdg" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs>' +
+    '<rect x="4" y="4" width="40" height="40" rx="12" fill="url(#fdg)"/>' +
+    '<path d="M15 16h18M15 24h12M15 32h18" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>';
+  var ICON_URL = 'data:image/svg+xml,' + encodeURIComponent(ICON_SVG);
+  function applyBrand() {
+    // 所有扩展图标（品牌区“A中”图标、阅读器工具栏 home 按钮等）换成壳品牌图标
+    var imgs = document.querySelectorAll('img[src*="/icon/"]');
+    for (var i = 0; i < imgs.length; i++) {
+      if (imgs[i].getAttribute('src') !== ICON_URL) imgs[i].setAttribute('src', ICON_URL);
+    }
+    var brand = document.querySelector('.document-brand');
+    if (!brand) {
+      var heads = document.querySelectorAll('[class*="brand"] strong, [class*="brand"] h1, [class*="brand"] b, header strong, header h1');
+      for (var j = 0; j < heads.length; j++) {
+        var ht = (heads[j].textContent || '').trim();
+        if (ht === '流畅阅读' || ht === 'FluentRead' || ht === 'FluentDoc') { brand = heads[j].parentElement; break; }
+      }
+    }
+    if (brand) brand.setAttribute('aria-label', BRAND + ' 文档翻译');
+  }
+  function applyOptionsSimplify() {
+    // 设置页只保留“翻译服务（模型配置）”：隐藏左侧导航，强制切到 services 分区
+    if (!IS_OPTIONS) return;
+    if (!document.getElementById('fd-options-style')) {
+      var style = document.createElement('style');
+      style.id = 'fd-options-style';
+      style.textContent = '.sidebar, .mobile-settings-navigation { display: none !important; }';
+      document.head.appendChild(style);
+    }
+    if (location.hash !== '#settings-services') {
+      var link = document.querySelector('a[href="#settings-services"], [data-section="settings-services"]');
+      if (link) { link.click(); } else { location.hash = '#settings-services'; }
+    }
+    // services 分区内的页签：直达“模型服务商”（自定义 OpenAI 兼容端点配置处）
+    var tabs = document.querySelectorAll('.sidebar ~ * [role="tab"], [class*="tab"] button, [class*="tab"] a, button, a');
+    for (var k = 0; k < tabs.length; k++) {
+      var tt = (tabs[k].textContent || '').trim();
+      if (tt === '模型服务商' || tt === 'Model providers' || tt === 'Model Providers') { tabs[k].click(); break; }
+    }
+  }
+  function applyFooter() {
+    var nodes = document.querySelectorAll('span, a, div, p');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.childElementCount > 0 || !node.parentElement || node === document.body) continue;
+      var text = node.textContent || '';
+      if (text.indexOf('让语言更近') >= 0 || text.indexOf('让世界更大') >= 0 || text.indexOf('开源项目') >= 0) {
+        node.remove();
+      }
+    }
+  }
+  function applySettings() {
+    // Electron 未实现 chrome.tabs.create：document 页“设置”按钮点击后无响应。
+    // 捕获点击改用 window.open（壳的 setWindowOpenHandler 会开子窗口）。
+    try {
+      if (window.chrome && !window.chrome.tabs) {
+        Object.defineProperty(window.chrome, 'tabs', {
+          value: { create: function (options) { window.open((options && options.url) || ''); return Promise.resolve({}); } },
+          configurable: true,
+        });
+      }
+    } catch (e) { /* 只读则忽略，按钮捕获逻辑兜底 */ }
+    document.addEventListener('click', function (event) {
+      var el = event.target && event.target.closest ? event.target.closest('button, a, [role="button"]') : null;
+      if (!el) return;
+      var label = (el.textContent || '').trim();
+      if (label !== '设置' && label !== 'Settings') return;
+      event.preventDefault();
+      event.stopPropagation();
+      // 简化版设置：一律直达“翻译服务（模型配置）”分区
+      window.open(chrome.runtime.getURL('options.html') + '#settings-services');
+    }, true);
+  }
+  function applyText() {
+    // 兜底：把页面里所有旧品牌字样（流畅阅读/FluentRead/FluentDoc，含按钮、
+    // 下拉项、说明文字、title）替换为壳品牌 TranslateDoc
+    var OLD = ${JSON.stringify(OLD_NAMES)};
+    function swap(str) {
+      for (var i = 0; i < OLD.length; i++) {
+        if (str.indexOf(OLD[i]) >= 0) str = str.split(OLD[i]).join(BRAND);
+      }
+      return str;
+    }
+    if (document.title && document.title !== swap(document.title)) document.title = swap(document.title);
+    if (!document.body) return;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeValue && OLD.some(function (w) { return node.nodeValue.indexOf(w) >= 0; })) {
+        node.nodeValue = swap(node.nodeValue);
+      }
+    }
+  }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); }
+  var timer = 0;
+  new MutationObserver(function () {
+    clearTimeout(timer);
+    timer = setTimeout(applyAll, 120);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.__fluentdocApply = applyAll;
+  applyAll();
+  applySettings();
+})()`;
+
+module.exports = { BRAND, OLD_NAMES, THEME_CSS, BRAND_JS };

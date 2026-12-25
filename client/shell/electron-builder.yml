@@ -4,6 +4,7 @@ directories:
   output: dist
 files:
   - main.cjs
+  - brand.cjs
   - package.json
   - build/icon.png
 extraResources:

@@ -42,11 +42,11 @@ def main():
             brand: (document.querySelector(".document-brand strong")||{}).textContent || "",
             footerGone: !document.body.innerText.includes("让语言更近") && !document.body.innerText.includes("开源项目"),
             brandVar: getComputedStyle(document.documentElement).getPropertyValue("--brand").trim(),
-            iconReplaced: [...document.querySelectorAll("img")].some((i) => (i.getAttribute("src")||"").startsWith("data:image/svg")) &&
-                          ![...document.querySelectorAll("img")].some((i) => (i.getAttribute("src")||"").includes("/icon/"))
+            iconHidden: ![...document.querySelectorAll("img")].some((i) =>
+                (i.getAttribute("src")||"").includes("/icon/") && getComputedStyle(i).display !== "none")
         })''')
         r = json.loads(report)
-        if r['brandVar'] == '#6366f1' and r['brand'] == 'TranslateDoc' and r['footerGone'] and r['iconReplaced']:
+        if r['brandVar'] == '#6366f1' and r['brand'] == 'TranslateDoc' and r['footerGone'] and r['iconHidden']:
             ok = True
             break
     print('DOC ' + report)

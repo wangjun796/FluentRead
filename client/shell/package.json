@@ -1,7 +1,7 @@
 {
   "name": "translatedoc-desktop-shell",
   "productName": "TranslateDoc",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "description": "Electron 壳：加载 FluentRead 浏览器扩展本体，提供与插件完全一致的 PDF 双语翻译桌面客户端",
   "main": "main.cjs",

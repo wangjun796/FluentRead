@@ -16,6 +16,8 @@ const THEME_CSS = `
   --fr-shadow-brand-action: 0 4px 14px rgba(79, 70, 229, .24) !important;
   --fr-shadow-brand-action-hover: 0 5px 16px rgba(79, 70, 229, .32) !important;
 }
+/* 品牌区/工具栏的扩展图标一律隐藏（用户要求去掉图标，且 data-URI 图标在部分环境渲染为破图占位符） */
+img[src*="/icon/"] { display: none !important; }
 `;
 
 const BRAND_JS = `(() => {
@@ -27,17 +29,22 @@ const BRAND_JS = `(() => {
   window.__fluentdocShell = true;
   var BRAND = '${BRAND}';
   var IS_OPTIONS = location.pathname.indexOf('options.html') >= 0;
-  var ICON_SVG = '<svg class="fd-brand-icon" viewBox="0 0 48 48" width="26" height="26" aria-hidden="true">' +
-    '<defs><linearGradient id="fdg" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs>' +
-    '<rect x="4" y="4" width="40" height="40" rx="12" fill="url(#fdg)"/>' +
-    '<path d="M15 16h18M15 24h12M15 32h18" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>';
-  var ICON_URL = 'data:image/svg+xml,' + encodeURIComponent(ICON_SVG);
   function applyBrand() {
-    // 所有扩展图标（品牌区“A中”图标、阅读器工具栏 home 按钮等）换成壳品牌图标
+    // 所有扩展图标（品牌区“A中”图标等）直接隐藏，不再替换为 data-URI 图标
+    // （部分环境渲染为破图占位符）。阅读器工具栏“返回首页”按钮只有一枚图标，
+    // 隐藏后补一个纯文本“‹”字形，保证返回入口仍可见可点。
     var imgs = document.querySelectorAll('img[src*="/icon/"]');
     for (var i = 0; i < imgs.length; i++) {
-      if (imgs[i].getAttribute('src') !== ICON_URL) imgs[i].setAttribute('src', ICON_URL);
+      var img = imgs[i];
+      var homeBtn = img.closest ? img.closest('.taskbar-home-button') : null;
+      img.style.setProperty('display', 'none', 'important');
+      if (homeBtn && !homeBtn.querySelector('.fd-home-glyph')) {
+        var glyph = document.createElement('span');
+        glyph.className = 'fd-home-glyph';
+        glyph.textContent = '\u2039';
+        glyph.style.cssText = 'font-size:22px;line-height:1;font-weight:700;display:inline-block;padding:0 4px';
+        homeBtn.appendChild(glyph);
+      }
     }
     var brand = document.querySelector('.document-brand');
     if (!brand) {

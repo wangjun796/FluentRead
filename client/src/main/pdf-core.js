@@ -46,8 +46,27 @@ export function groupItemsIntoLines(items) {
   }
   return lines.map((line) => {
     line.items.sort((a, b) => a.x - b.x);
+    // 目录行检测：行尾若为独立“点线引导符”和/或“页码”item（与前文有明显间距），
+    // 从可译文本中剥离——只翻译标题部分，点线与页码原样保留。
+    const its = line.items;
+    let splitIdx = its.length;
+    let leader = false;
+    while (splitIdx > 1) {
+      const it = its[splitIdx - 1];
+      const prev = its[splitIdx - 2];
+      const s = it.str.trim();
+      const isDots = /^\.+$/.test(s) || /^\u2026+$/.test(s);
+      const isNum = /^\d{1,4}$/.test(s);
+      const isDotsNum = /^\.+\s*\d{1,4}$/.test(s);
+      const gap = it.x - (prev.x + (prev.w || 0));
+      if ((isDots || isNum || isDotsNum) && (isDots || isDotsNum || gap > it.h * 1.2)) {
+        leader = true;
+        splitIdx -= 1;
+      } else break;
+    }
+    const titleItems = leader ? its.slice(0, splitIdx) : its;
     let text = '';
-    for (const it of line.items) {
+    for (const it of titleItems) {
       if (text) {
         const prev = text[text.length - 1];
         const curr = it.str[0];
@@ -57,11 +76,20 @@ export function groupItemsIntoLines(items) {
       }
       text += it.str;
     }
-    const x0 = line.items[0].x;
-    const x1 = Math.max(...line.items.map((it) => it.x + it.w));
+    // 点线也可能跟在标题 item 内部：剥离行尾“.......页码”，并按比例收缩盒宽以保留点线
+    let trimmed = text.replace(/\s+/g, ' ').trim();
+    let widthRatio = 1;
+    if (/[.]{3,}\s*\d{0,4}$/.test(trimmed)) {
+      const origLen = trimmed.length;
+      trimmed = trimmed.replace(/[.]{3,}\s*\d{0,4}$/, '').trim();
+      widthRatio = origLen ? Math.max(trimmed.length / origLen, 0.15) : 0.15;
+      leader = true;
+    }
+    const x0 = titleItems[0].x;
+    const x1 = Math.max(...titleItems.map((it) => it.x + (it.w || 0)));
     return {
-      y: line.y, h: line.h, text: text.replace(/\s+/g, ' ').trim(),
-      x: x0, w: Math.max(x1 - x0, line.h),
+      y: line.y, h: line.h, text: trimmed, leader,
+      x: x0, w: Math.max((x1 - x0) * widthRatio, line.h),
     };
   }).filter((line) => line.text);
 }
@@ -82,6 +110,10 @@ export function paragraphsWithBoxes(lines) {
   let box = null;
   let firstLineH = 0;
   let prevLine = null;
+  let lineCount = 0;
+  let codeLines = 0;
+  // 代码行强特征：花括号 / 行注释 / 十六进制字面量
+  const CODE_RE = /[{}]|\/\/|0x[0-9a-fA-F]{2}/;
   const extend = (line) => {
     const top = line.y - line.h;
     const bottom = line.y + line.h * 0.25;
@@ -95,14 +127,32 @@ export function paragraphsWithBoxes(lines) {
     }
   };
   const flush = () => {
-    if (current && current.trim()) paragraphs.push({ text: current.trim(), box: { ...box, fs: firstLineH } });
+    if (current && current.trim()) {
+      const code = lineCount >= 3 && codeLines / lineCount >= 0.6;
+      paragraphs.push({ text: current.trim(), box: { ...box, fs: firstLineH }, code });
+    }
     current = null;
     box = null;
+    lineCount = 0;
+    codeLines = 0;
+  };
+  const start = (line) => {
+    current = line.text;
+    extend(line);
+    lineCount = 1;
+    codeLines = CODE_RE.test(line.text) ? 1 : 0;
   };
   for (const line of lines) {
+    if (line.leader) {
+      // 目录行：每行独立成段，不与相邻行合并
+      flush();
+      start(line);
+      flush();
+      prevLine = line;
+      continue;
+    }
     if (!current) {
-      current = line.text;
-      extend(line);
+      start(line);
     } else {
       const gap = prevLine ? line.y - prevLine.y : 0;
       const size = Math.max(prevLine?.h || line.h, 6);
@@ -110,11 +160,12 @@ export function paragraphsWithBoxes(lines) {
       const sizeChanged = Math.abs((prevLine?.h || 0) - line.h) > Math.max(prevLine?.h || line.h, 1) * 0.3;
       if (bigGap || sizeChanged) {
         flush();
-        current = line.text;
-        extend(line);
+        start(line);
       } else {
         current = joinLines(current, line.text);
         extend(line);
+        lineCount += 1;
+        if (CODE_RE.test(line.text)) codeLines += 1;
       }
     }
     prevLine = line;

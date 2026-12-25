@@ -559,7 +559,7 @@ async function bootstrap() {
             await new Promise((resolve) => setTimeout(resolve, 5000));
             const trans = await mainWindow.webContents.executeJavaScript(`({
               done: [...document.querySelectorAll('.pdf-pane.dst .ovl')].filter((p) => p.textContent.startsWith('译:')).length,
-              positioned: [...document.querySelectorAll('.pdf-pane.dst .ovl')].every((p) => p.style.left && p.style.fontSize),
+              positioned: [...document.querySelectorAll('.pdf-pane.dst .ovl')].every((p) => p.style.left && p.style.fontSize && p.parentElement.clientWidth > 0),
               progressShown: Boolean(document.querySelector('#progress-wrap')?.classList.contains('show')),
               status: document.querySelector('.status')?.textContent || '',
             })`);

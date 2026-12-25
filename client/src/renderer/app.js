@@ -329,6 +329,10 @@ async function startTranslation() {
   if (!svc) { state.settingsTab = 'services'; state.view = 'settings'; render(); return; }
   const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   state.jobId = jobId;
+  // 代码块段落不翻译：以原文占位跳过请求（覆盖块渲染时按 code 跳过，保留原版式）
+  state.doc.paragraphs.forEach((p, i) => {
+    if (p.code && !state.translations[i]) state.translations[i] = p.text;
+  });
   state.baseDone = state.translations.filter((t) => t && t.trim()).length;
   state.progress = { done: 0, total: state.doc.paragraphs.length };
   updateProgressDom();
@@ -404,6 +408,7 @@ function applyOverlay(index) {
   const existing = pane.querySelector(`.ovl[data-idx="${index}"]`);
   if (existing) existing.outerHTML = html;
   else if (html) pane.insertAdjacentHTML('beforeend', html);
+  if (html || existing) fitOverlays(pane);
 }
 
 /* ================= 阅读器 ================= */
@@ -431,18 +436,44 @@ function pageSize(pageNo) {
   return s || { width: 612, height: 792 };
 }
 
-// 译文覆盖块：与原文段落同位置、同字号（cqw 随页面缩放）
+// 译文覆盖块：与原文段落同位置；字号先按首行字高估算，再由 fitOverlays 按实际溢出收缩
 function overlayHtml(p, index) {
   const t = state.translations[index];
-  if (!t || !t.trim() || !p.rect) return '';
+  if (!t || !t.trim() || !p.rect || p.code || t === p.text) return '';
   const size = pageSize(p.page);
   const r = p.rect;
   const left = (r.x / size.width) * 100;
   const top = (r.y / size.height) * 100;
   const width = (Math.max(r.w, 6) / size.width) * 100;
   const height = (r.h / size.height) * 100;
-  const font = ((r.fs || r.h) / size.width) * 100 * 0.95;
-  return `<div class="ovl" data-idx="${index}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;font-size:${font}cqw">${esc(t)}</div>`;
+  // 原文居中的段落（标题/封面），译文同样居中
+  const center = Math.abs(r.x + r.w / 2 - size.width / 2) < size.width * 0.04;
+  const style = `left:${left}%;top:${top}%;width:${width}%;height:${height}%;${center ? 'text-align:center;' : ''}`;
+  return `<div class="ovl" data-idx="${index}" style="${style}">${esc(t)}</div>`;
+}
+
+// 按覆盖块实际宽高收缩字号，避免译文溢出/裁切
+function fitOverlays(scope) {
+  const root = scope || document;
+  root.querySelectorAll('.pdf-pane.dst .ovl').forEach((el) => {
+    const index = Number(el.dataset.idx);
+    const p = state.doc?.paragraphs?.[index];
+    if (!p || !p.rect) return;
+    const size = pageSize(p.page);
+    const pane = el.parentElement;
+    const scale = (pane.clientWidth || size.width) / size.width;
+    const r = p.rect;
+    const base = Math.max((r.fs || r.h) * scale * 0.95, 6);
+    const min = base * 0.55;
+    let fs = base;
+    el.style.fontSize = `${fs}px`;
+    let guard = 0;
+    while (el.scrollHeight > el.clientHeight + 1 && fs > min && guard < 14) {
+      fs = Math.max(fs * 0.9, min);
+      el.style.fontSize = `${fs}px`;
+      guard += 1;
+    }
+  });
 }
 
 function pdfPaneHtml(pageNo, kind, pg) {
@@ -556,6 +587,7 @@ function renderReader() {
 
   bindReaderEvents(pages, translating);
   updateProgressDom();
+  requestAnimationFrame(() => fitOverlays(document));
 }
 
 function bindReaderEvents(pages, translating) {
@@ -876,6 +908,9 @@ async function init() {
   api.render.onError(({ error }) => {
     state.renderDone = true;
     toast(`页面渲染失败：${error}`);
+  });
+  window.addEventListener('resize', () => {
+    if (state.view === 'reader') requestAnimationFrame(() => fitOverlays(document));
   });
   render();
   // 冒烟钩子：?smokePdf=<路径> 时自动打开文档并进入阅读器（打包产物 E2E 验证用）。

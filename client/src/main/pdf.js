@@ -52,6 +52,7 @@ export async function extractPdfParagraphs(filePath) {
         paragraphs.push({
           page: pageNo,
           text: p.text,
+          code: Boolean(p.code),
           rect: {
             x: Math.round(p.box.x * 100) / 100,
             y: Math.round((p.box.y + viewport.height) * 100) / 100,

@@ -92,3 +92,49 @@ test('跨行段落盒覆盖所有行范围', () => {
   assert.ok(b.h >= 25);
   assert.ok(b.w >= 8 * 5);
 });
+
+test('目录行：独立点线与页码剥离，每行独立成段', () => {
+  const items = [
+    item('Preamble', 50, 400),
+    { str: '................', transform: [1, 0, 0, 10, 120, 400], height: 10, width: 200 },
+    { str: '1', transform: [1, 0, 0, 10, 350, 400], height: 10, width: 6 },
+    item('Introduction', 50, 380),
+    { str: '................', transform: [1, 0, 0, 10, 140, 380], height: 10, width: 180 },
+    { str: '5', transform: [1, 0, 0, 10, 350, 380], height: 10, width: 6 },
+  ];
+  const lines = groupItemsIntoLines(normalizeItems(items));
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].leader && lines[1].leader);
+  assert.equal(lines[0].text, 'Preamble');
+  const paras = paragraphsWithBoxes(lines);
+  assert.deepEqual(paras.map((p) => p.text), ['Preamble', 'Introduction']);
+});
+
+test('标题 item 内嵌点线：剥离并收缩盒宽保留点线', () => {
+  const items = [
+    { str: 'Preamble ................ 1', transform: [1, 0, 0, 10, 50, 400], height: 10, width: 300 },
+  ];
+  const lines = groupItemsIntoLines(normalizeItems(items));
+  assert.equal(lines[0].text, 'Preamble');
+  assert.ok(lines[0].leader);
+  assert.ok(lines[0].w < 300 * 0.6);
+});
+
+test('代码块段落标记 code=true，普通段落不受影响', () => {
+  const items = [
+    item('Device (C000) {', 50, 400),
+    item('Name (HID),', 70, 388),
+    item('Package () {', 70, 376),
+    item('0, // Revision', 90, 364),
+    item('}', 70, 352),
+    item('}', 50, 340),
+  ];
+  const paras = paragraphBoxesFromPage(items);
+  assert.equal(paras.length, 1);
+  assert.equal(paras[0].code, true);
+  const normal = paragraphBoxesFromPage([
+    item('This is a normal sentence about extensions.', 50, 400),
+    item('continuing on the second line here.', 50, 388),
+  ]);
+  assert.equal(normal[0].code, false);
+});

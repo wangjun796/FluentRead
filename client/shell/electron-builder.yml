@@ -1,5 +1,5 @@
-appId: com.fluentread.desktop.shell
-productName: FluentRead-Desktop
+appId: com.fluentdoc.desktop.shell
+productName: FluentDoc
 directories:
   output: dist
 files:
@@ -13,5 +13,5 @@ win:
     - portable
   signAndEditExecutable: false
 portable:
-  artifactName: FluentRead-Desktop-${version}-portable.exe
+  artifactName: FluentDoc-${version}-portable.exe
 asar: true

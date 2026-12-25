@@ -41,6 +41,11 @@ contextBridge.exposeInMainWorld('fluentClient', {
       ipcRenderer.on('translate:progress', listener);
       return () => ipcRenderer.removeListener('translate:progress', listener);
     },
+    onPartial: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('translate:partial', listener);
+      return () => ipcRenderer.removeListener('translate:partial', listener);
+    },
   },
   cache: {
     get: (payload) => ipcRenderer.invoke('cache:get', payload),

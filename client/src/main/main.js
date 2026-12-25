@@ -136,6 +136,10 @@ function registerIpc() {
         concurrency,
         existing,
         isCancelled: () => job.cancelled,
+        onResult: (index, text) => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          mainWindow.webContents.send('translate:partial', { jobId, index, text });
+        },
         onProgress: ({ done, total }) => {
           if (!mainWindow || mainWindow.isDestroyed()) return;
           mainWindow.webContents.send('translate:progress', { jobId, done, total });
@@ -248,6 +252,7 @@ async function openLocalFile(filePath) {
     size: stat.size,
     pageCount: parsed.pageCount,
     paragraphs: parsed.paragraphs,
+    pages: parsed.pages || [],
   };
 }
 
@@ -533,29 +538,38 @@ async function bootstrap() {
           const report = await mainWindow.webContents.executeJavaScript(`({
             view: document.querySelector('#view .reader') ? 'reader' : 'other',
             spreads: document.querySelectorAll('.page-block.spread').length,
-            imgs: document.querySelectorAll('.page-img img').length,
-            dstCols: document.querySelectorAll('.page-dst').length,
+            srcPanes: document.querySelectorAll('.pdf-pane.src img.pane-bg').length,
+            dstPanes: document.querySelectorAll('.pdf-pane.dst').length,
             pdfItems: document.querySelectorAll('#download-menu .dropdown-item').length,
           })`);
           console.log('READER_SMOKE ' + JSON.stringify(report));
-          const ok = report.view === 'reader' && report.spreads > 0 && report.imgs > 0 && report.dstCols > 0 && report.pdfItems >= 6;
+          const ok = report.view === 'reader' && report.spreads > 0 && report.srcPanes > 0 && report.dstPanes > 0 && report.pdfItems >= 6;
           console.log(ok ? 'READER_SMOKE_OK' : 'READER_SMOKE_FAIL');
-          if (process.env.FLUENTREAD_SMOKE_SHOT) {
-            const image = await mainWindow.webContents.capturePage();
-            await fs.writeFile(process.env.FLUENTREAD_SMOKE_SHOT, image.toPNG());
-            console.log('SHOT_SAVED ' + process.env.FLUENTREAD_SMOKE_SHOT);
-          }
           if (process.env.FLUENTREAD_SMOKE_TRANSLATE === '1') {
             await mainWindow.webContents.executeJavaScript(
               "document.querySelector('#btn-retranslate')?.click(); true");
-            await new Promise((resolve) => setTimeout(resolve, 6000));
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            if (process.env.FLUENTREAD_SMOKE_SHOT_MID) {
+              const image = await mainWindow.webContents.capturePage();
+              await fs.writeFile(process.env.FLUENTREAD_SMOKE_SHOT_MID, image.toPNG());
+              const mid = await mainWindow.webContents.executeJavaScript(
+                "document.querySelectorAll('.pdf-pane.dst .ovl').length");
+              console.log(`SHOT_MID_SAVED overlays=${mid}`);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 5000));
             const trans = await mainWindow.webContents.executeJavaScript(`({
-              done: [...document.querySelectorAll('.page-dst p.dst, .para-row .col.dst')].filter((p) => p.textContent.startsWith('译:')).length,
+              done: [...document.querySelectorAll('.pdf-pane.dst .ovl')].filter((p) => p.textContent.startsWith('译:')).length,
+              positioned: [...document.querySelectorAll('.pdf-pane.dst .ovl')].every((p) => p.style.left && p.style.fontSize),
               progressShown: Boolean(document.querySelector('#progress-wrap')?.classList.contains('show')),
               status: document.querySelector('.status')?.textContent || '',
             })`);
             console.log('TRANS_SMOKE ' + JSON.stringify(trans));
-            console.log(trans.done > 0 && !trans.progressShown ? 'TRANS_SMOKE_OK' : 'TRANS_SMOKE_FAIL');
+            console.log(trans.done > 0 && trans.positioned && !trans.progressShown ? 'TRANS_SMOKE_OK' : 'TRANS_SMOKE_FAIL');
+          }
+          if (process.env.FLUENTREAD_SMOKE_SHOT) {
+            const image = await mainWindow.webContents.capturePage();
+            await fs.writeFile(process.env.FLUENTREAD_SMOKE_SHOT, image.toPNG());
+            console.log('SHOT_SAVED ' + process.env.FLUENTREAD_SMOKE_SHOT);
           }
           if (process.env.FLUENTREAD_SMOKE_EXPORT_DIR) {
             const opened = await openLocalFile(pdfPath);

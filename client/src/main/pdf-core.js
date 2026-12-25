@@ -15,11 +15,13 @@ export function normalizeItems(rawItems) {
       continue;
     }
     const transform = it.transform || [1, 0, 0, 1, 0, 0];
+    const h = Math.abs(transform[3]) || Math.abs(it.height) || 10;
     items.push({
       str,
       x: transform[4],
       y: -transform[5],
-      h: Math.abs(transform[3]) || Math.abs(it.height) || 10,
+      w: Math.abs(it.width) || str.length * h * 0.5,
+      h,
       trailingSpace: false,
     });
   }
@@ -55,7 +57,12 @@ export function groupItemsIntoLines(items) {
       }
       text += it.str;
     }
-    return { y: line.y, h: line.h, text: text.replace(/\s+/g, ' ').trim() };
+    const x0 = line.items[0].x;
+    const x1 = Math.max(...line.items.map((it) => it.x + it.w));
+    return {
+      y: line.y, h: line.h, text: text.replace(/\s+/g, ' ').trim(),
+      x: x0, w: Math.max(x1 - x0, line.h),
+    };
   }).filter((line) => line.text);
 }
 
@@ -67,18 +74,35 @@ function joinLines(a, b) {
   return noSpace ? a + b : a + ' ' + b;
 }
 
-// 行序列归并为段落（lines 已按阅读顺序、y 向下为正）
-export function linesIntoParagraphs(lines) {
+// 行序列归并为段落对象（含坐标盒；lines 已按阅读顺序、y 向下为正）。
+// box 采用 y 向下、原点在页面左上的用户坐标（未加页面高度偏移，由调用方换算 CSS 坐标）。
+export function paragraphsWithBoxes(lines) {
   const paragraphs = [];
   let current = null;
+  let box = null;
+  let firstLineH = 0;
   let prevLine = null;
+  const extend = (line) => {
+    const top = line.y - line.h;
+    const bottom = line.y + line.h * 0.25;
+    if (!box) {
+      box = { x: line.x, y: top, w: line.w, h: bottom - top };
+      firstLineH = line.h;
+    } else {
+      const x1 = Math.max(box.x + box.w, line.x + line.w);
+      const y1 = Math.max(box.y + box.h, bottom);
+      box = { x: Math.min(box.x, line.x), y: Math.min(box.y, top), w: x1 - Math.min(box.x, line.x), h: y1 - Math.min(box.y, top) };
+    }
+  };
   const flush = () => {
-    if (current && current.trim()) paragraphs.push(current.trim());
+    if (current && current.trim()) paragraphs.push({ text: current.trim(), box: { ...box, fs: firstLineH } });
     current = null;
+    box = null;
   };
   for (const line of lines) {
     if (!current) {
       current = line.text;
+      extend(line);
     } else {
       const gap = prevLine ? line.y - prevLine.y : 0;
       const size = Math.max(prevLine?.h || line.h, 6);
@@ -87,8 +111,10 @@ export function linesIntoParagraphs(lines) {
       if (bigGap || sizeChanged) {
         flush();
         current = line.text;
+        extend(line);
       } else {
         current = joinLines(current, line.text);
+        extend(line);
       }
     }
     prevLine = line;
@@ -97,11 +123,17 @@ export function linesIntoParagraphs(lines) {
   return paragraphs;
 }
 
-// 过滤页眉页脚/页码等噪声段落
+// 行序列归并为段落（lines 已按阅读顺序、y 向下为正）
+export function linesIntoParagraphs(lines) {
+  return paragraphsWithBoxes(lines).map((p) => p.text);
+}
+
+// 过滤页眉页脚/页码等噪声段落（兼容字符串或 {text,box} 对象）
 export function filterNoiseParagraphs(paragraphs) {
   return paragraphs.filter((p) => {
-    if (/^\s*-?\s*\d{1,4}\s*$/.test(p)) return false;            // 纯页码
-    if (/^\s*第?\s*\d+\s*(页|\/\s*\d+)?\s*$/i.test(p)) return false;
+    const text = typeof p === 'string' ? p : p.text;
+    if (/^\s*-?\s*\d{1,4}\s*$/.test(text)) return false;            // 纯页码
+    if (/^\s*第?\s*\d+\s*(页|\/\s*\d+)?\s*$/i.test(text)) return false;
     return true;
   });
 }
@@ -110,4 +142,11 @@ export function paragraphsFromPage(rawItems) {
   const items = normalizeItems(rawItems);
   const lines = groupItemsIntoLines(items);
   return filterNoiseParagraphs(linesIntoParagraphs(lines));
+}
+
+// 段落 + 坐标盒版本：供阅读器在页面上原地覆盖译文
+export function paragraphBoxesFromPage(rawItems) {
+  const items = normalizeItems(rawItems);
+  const lines = groupItemsIntoLines(items);
+  return filterNoiseParagraphs(paragraphsWithBoxes(lines));
 }

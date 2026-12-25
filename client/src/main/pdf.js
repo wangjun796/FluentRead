@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { paragraphsFromPage } from './pdf-core.js';
+import { paragraphBoxesFromPage } from './pdf-core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,21 +38,35 @@ export async function extractPdfParagraphs(filePath) {
     standardFontDataUrl: undefined,
   }).promise;
   const paragraphs = [];
+  const pages = [];
   let pageCount = 0;
   try {
     pageCount = doc.numPages;
     for (let pageNo = 1; pageNo <= pageCount; pageNo += 1) {
       const page = await doc.getPage(pageNo);
+      const viewport = page.getViewport({ scale: 1 });
+      pages.push({ page: pageNo, width: viewport.width, height: viewport.height });
       const content = await page.getTextContent();
-      for (const text of paragraphsFromPage(content.items)) {
-        paragraphs.push({ page: pageNo, text });
+      // 段落盒：pdf-core 输出 y 向下、未加页面高度偏移的用户坐标，此处换算为 scale-1 CSS 坐标
+      for (const p of paragraphBoxesFromPage(content.items)) {
+        paragraphs.push({
+          page: pageNo,
+          text: p.text,
+          rect: {
+            x: Math.round(p.box.x * 100) / 100,
+            y: Math.round((p.box.y + viewport.height) * 100) / 100,
+            w: Math.round(p.box.w * 100) / 100,
+            h: Math.round(p.box.h * 100) / 100,
+            fs: Math.round((p.box.fs || p.box.h) * 100) / 100,
+          },
+        });
       }
       page.cleanup();
     }
   } finally {
     await doc.cleanup();
   }
-  return { pageCount: doc.numPages ?? paragraphs.length, paragraphs };
+  return { pageCount: doc.numPages ?? paragraphs.length, paragraphs, pages };
 }
 
 export async function extractTextFile(filePath) {
@@ -62,5 +76,5 @@ export async function extractTextFile(filePath) {
     .map((block) => block.replace(/\s*\n\s*/g, ' ').trim())
     .filter(Boolean)
     .map((text, index) => ({ page: index + 1, text }));
-  return { pageCount: 0, paragraphs };
+  return { pageCount: 0, paragraphs, pages: [] };
 }

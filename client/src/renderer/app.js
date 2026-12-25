@@ -393,6 +393,19 @@ function updateProgressDom() {
     `<span>${done >= total ? '翻译完成' : '正在翻译'} ${done}/${total} 个文本段落（${pct}%）</span>`;
 }
 
+// 增量上屏：某段译文到达时，直接在右页对应位置覆盖
+function applyOverlay(index) {
+  if (state.view !== 'reader' || !isPdfDoc()) return;
+  const p = state.doc.paragraphs[index];
+  if (!p || !p.rect) return;
+  const pane = document.getElementById(`pane-dst-${p.page}`);
+  if (!pane) return;
+  const html = overlayHtml(p, index);
+  const existing = pane.querySelector(`.ovl[data-idx="${index}"]`);
+  if (existing) existing.outerHTML = html;
+  else if (html) pane.insertAdjacentHTML('beforeend', html);
+}
+
 /* ================= 阅读器 ================= */
 function buildPages() {
   const paragraphs = state.doc.paragraphs;
@@ -413,32 +426,52 @@ function buildPages() {
   return pages.length ? pages : [{ page: 1, items: [] }];
 }
 
-function renderDstColumn(pg, translating) {
-  return `<div class="page-dst" style="font-size:${state.zoom}em">
-    ${pg.items.map((item) => `<p class="dst">${state.translations[item.index] ? esc(state.translations[item.index]) : (translating ? '<span class="skeleton"></span>' : '<span class="untran">待翻译</span>')}</p>`).join('')}
-    ${pg.items.length ? '' : '<p class="untran">本页无可译文本</p>'}
+function pageSize(pageNo) {
+  const s = (state.doc.pages || []).find((p) => p.page === pageNo);
+  return s || { width: 612, height: 792 };
+}
+
+// 译文覆盖块：与原文段落同位置、同字号（cqw 随页面缩放）
+function overlayHtml(p, index) {
+  const t = state.translations[index];
+  if (!t || !t.trim() || !p.rect) return '';
+  const size = pageSize(p.page);
+  const r = p.rect;
+  const left = (r.x / size.width) * 100;
+  const top = (r.y / size.height) * 100;
+  const width = (Math.max(r.w, 6) / size.width) * 100;
+  const height = (r.h / size.height) * 100;
+  const font = ((r.fs || r.h) / size.width) * 100 * 0.95;
+  return `<div class="ovl" data-idx="${index}" style="left:${left}%;top:${top}%;width:${width}%;height:${height}%;font-size:${font}cqw">${esc(t)}</div>`;
+}
+
+function pdfPaneHtml(pageNo, kind, pg) {
+  const size = pageSize(pageNo);
+  const img = state.pageImages[pageNo];
+  const overlays = kind === 'dst' && pg
+    ? pg.items.map((item) => overlayHtml(state.doc.paragraphs[item.index], item.index)).join('')
+    : '';
+  return `<div class="pdf-pane ${kind}" id="pane-${kind}-${pageNo}" style="aspect-ratio:${size.width}/${size.height};width:${Math.round(state.zoom * 100)}%">
+    <img class="pane-bg" ${img ? `src="${img}"` : ''} alt="第 ${pageNo} 页">
+    ${img ? '' : `<div class="page-img-placeholder"><span class="spinner"></span>${state.renderDone ? '本页渲染失败' : `正在渲染第 ${pageNo} 页…`}</div>`}
+    ${overlays}
+  </div>`;
+}
+
+function renderPdfSpread(pg, mode) {
+  const panes = [];
+  if (mode !== 'translation') panes.push(pdfPaneHtml(pg.page, 'src', pg));
+  if (mode !== 'original') panes.push(pdfPaneHtml(pg.page, 'dst', pg));
+  const caption = mode === 'bilingual' ? '原文 / 译文原地对照' : (mode === 'original' ? '原文' : '译文');
+  return `<div class="page-block spread" id="page-${pg.page}" data-page="${pg.page}">
+    <div class="page-head">第 ${pg.page} 页 · ${caption}</div>
+    <div class="spread-cols ${mode === 'bilingual' ? '' : 'single'}">${panes.join('')}</div>
   </div>`;
 }
 
 function renderPageBlock(pg, mode, translating) {
-  const hasImage = isPdfDoc();
-  const showImg = mode !== 'translation';
-  const showDst = mode !== 'original';
-  if (hasImage && showImg) {
-    const inner = state.pageImages[pg.page]
-      ? `<img src="${state.pageImages[pg.page]}" alt="第 ${pg.page} 页" style="width:${Math.round(state.zoom * 100)}%">`
-      : `<div class="page-img-placeholder" style="width:${Math.round(state.zoom * 100)}%"><span class="spinner"></span>${state.renderDone ? '本页渲染失败' : `正在渲染第 ${pg.page} 页…`}</div>`;
-    const imgCol = `<div class="page-img" id="page-img-${pg.page}">${inner}</div>`;
-    if (!showDst) {
-      return `<div class="page-block spread single-img" id="page-${pg.page}" data-page="${pg.page}">
-        <div class="page-head">第 ${pg.page} 页</div>${imgCol}</div>`;
-    }
-    return `<div class="page-block spread" id="page-${pg.page}" data-page="${pg.page}">
-      <div class="page-head">第 ${pg.page} 页 · 原文页 / 译文对照</div>
-      <div class="spread-cols">${imgCol}${renderDstColumn(pg, translating)}</div>
-    </div>`;
-  }
-  // 非 PDF（或仅译文模式）：文本栏布局
+  if (isPdfDoc()) return renderPdfSpread(pg, mode);
+  // 非 PDF：文本双栏布局
   return `<div class="page-block" id="page-${pg.page}" data-page="${pg.page}" style="font-size:${state.zoom}em">
     <div class="page-head">第 ${pg.page} 页</div>
     ${pg.items.map((item) => `
@@ -819,12 +852,23 @@ async function init() {
       updateProgressDom();
     }
   });
+  api.translate.onPartial(({ jobId, index, text }) => {
+    if (state.jobId !== jobId) return;
+    state.translations[index] = text;
+    applyOverlay(index);
+    updateProgressDom();
+  });
   api.render.onPage(({ docId, page, fileUrl }) => {
     if (!state.doc || state.doc.docId !== docId) return;
     state.pageImages[page] = fileUrl;
     if (state.view !== 'reader') return;
-    const holder = document.getElementById(`page-img-${page}`);
-    if (holder) holder.innerHTML = `<img src="${fileUrl}" alt="第 ${page} 页" style="width:${Math.round(state.zoom * 100)}%">`;
+    ['src', 'dst'].forEach((kind) => {
+      const pane = document.getElementById(`pane-${kind}-${page}`);
+      if (!pane) return;
+      const img = pane.querySelector('img.pane-bg');
+      if (img) img.src = fileUrl;
+      pane.querySelector('.page-img-placeholder')?.remove();
+    });
   });
   api.render.onDone(({ docId }) => {
     if (state.doc && state.doc.docId === docId) state.renderDone = true;

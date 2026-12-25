@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeItems, groupItemsIntoLines, linesIntoParagraphs, filterNoiseParagraphs, paragraphsFromPage } from '../src/main/pdf-core.js';
+import { normalizeItems, groupItemsIntoLines, linesIntoParagraphs, filterNoiseParagraphs, paragraphsFromPage, paragraphsWithBoxes, paragraphBoxesFromPage } from '../src/main/pdf-core.js';
 
-const item = (str, x, y, h = 10) => ({ str, transform: [1, 0, 0, h, x, y], height: h });
+const item = (str, x, y, h = 10) => ({ str, transform: [1, 0, 0, h, x, y], height: h, width: str.length * h * 0.5 });
 
 test('同一行的 items 按 x 顺序拼接', () => {
   const items = normalizeItems([item('Hello', 10, 100), item(' world', 60, 100)]);
@@ -48,4 +48,47 @@ test('paragraphsFromPage 端到端：两行同段 + 空行新段', () => {
   assert.equal(paragraphs.length, 2);
   assert.equal(paragraphs[0], 'Introduction to Neural Networks');
   assert.equal(paragraphs[1], 'This paper presents a novel approach.');
+});
+
+test('paragraphsWithBoxes 输出与文本一致的坐标盒', () => {
+  const items = [
+    item('Hello world', 50, 300),
+    item('Second paragraph', 50, 200),
+  ];
+  const boxes = paragraphsWithBoxes(groupItemsIntoLines(normalizeItems(items)));
+  assert.equal(boxes.length, 2);
+  assert.equal(boxes[0].text, 'Hello world');
+  // y 向下：第一行基线 y=-300，盒顶 = -300 - h
+  assert.equal(boxes[0].box.x, 50);
+  assert.equal(boxes[0].box.y, -310);
+  assert.equal(boxes[0].box.h, 12.5);
+  assert.equal(boxes[0].box.fs, 10);
+  assert.ok(boxes[0].box.w >= 5 * 5);
+  // 第二行盒必须在第一行盒下方
+  assert.ok(boxes[1].box.y > boxes[0].box.y);
+});
+
+test('paragraphBoxesFromPage 端到端：文本与盒一一对应且过滤页码', () => {
+  const items = [
+    item('Title text', 100, 400),
+    item('Body text here', 100, 300),
+    item('12', 300, 100),
+  ];
+  const out = paragraphBoxesFromPage(items);
+  assert.deepEqual(out.map((p) => p.text), ['Title text', 'Body text here']);
+  assert.ok(out.every((p) => p.box && Number.isFinite(p.box.w) && p.box.h > 0));
+});
+
+test('跨行段落盒覆盖所有行范围', () => {
+  const items = [
+    item('AAAA', 50, 300),
+    item('BBBBBBBB', 50, 285),
+  ];
+  const boxes = paragraphsWithBoxes(groupItemsIntoLines(normalizeItems(items)));
+  assert.equal(boxes.length, 1);
+  const b = boxes[0].box;
+  assert.equal(b.x, 50);
+  assert.equal(b.y, -310);
+  assert.ok(b.h >= 25);
+  assert.ok(b.w >= 8 * 5);
 });

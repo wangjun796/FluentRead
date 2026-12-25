@@ -96,6 +96,7 @@ export async function testService(service, targetLang = 'zh-CN') {
 // 文档级翻译：批量协议优先，格式异常时降级逐段；支持进度回调与取消
 export async function translateParagraphs(service, paragraphs, targetLang, {
   onProgress,
+  onResult,
   isCancelled,
   concurrency = BATCH_CONCURRENCY,
   itemLimit = BATCH_ITEM_LIMIT,
@@ -128,6 +129,7 @@ export async function translateParagraphs(service, paragraphs, targetLang, {
       // 单段失败保留原文，避免整篇中断
       results[item.index] = item.text;
     }
+    if (onResult) onResult(item.index, results[item.index]);
   }
 
   async function worker() {
@@ -152,6 +154,7 @@ export async function translateParagraphs(service, paragraphs, targetLang, {
           throw Object.assign(new Error('批量翻译返回片段不完整'), { code: 'COMPACT_BATCH_RESPONSE_INVALID' });
         }
         batch.forEach((item, i) => { results[item.index] = translated[i]; });
+        if (onResult) batch.forEach((item, i) => onResult(item.index, translated[i]));
       } catch (error) {
         if (error.code === 'COMPACT_BATCH_RESPONSE_INVALID') {
           invalidCount += 1;

@@ -1,0 +1,125 @@
+# TranslateDoc 桌面客户端 · 交接文档
+
+> 更新日期：2026-12-25。换机器后按本文档可从零恢复开发与发版。
+
+## 一、项目概述与技术路线
+
+目标：基于 FluentRead 浏览器扩展（本仓库）实现**离线局域网可用**的桌面 PDF 双语翻译客户端。
+
+**最终方案（0.2.0 起）**：不再自研仿制阅读器，而是用极简 Electron 壳
+（`client/shell/`）通过 `session.loadExtension()` 加载**扩展构建产物**
+（`.output/chrome-mv3`），直接打开扩展自己的文档翻译页 `document.html`。
+PDF 翻译、双语对照、导出等行为 = 插件本体，天然对齐，无差异。
+
+品牌定制采用**注入式**（`brand.cjs` 的 CSS/JS），不修改插件源码，
+插件升级重建后壳无需改动。
+
+历史方案 `client/src/`（自研 Electron 阅读器，页面渲染+覆盖块）已被壳方案取代，
+仅作参考保留，不再维护发版。
+
+## 二、目录结构
+
+```
+client/shell/
+├── main.cjs              # Electron 壳主进程（~100 行）：加载扩展、开 document 页、
+│                         #   窗口/子窗口注入品牌、tabs 兜底、外链走系统浏览器
+├── brand.cjs             # 品牌注入：BRAND/OLD_NAMES/THEME_CSS/BRAND_JS
+│                         #   （改名、去页脚、靛蓝主题、设置按钮修复）
+├── build/icon.png        # TranslateDoc 应用图标（Pillow 生成脚本见附录）
+├── electron-builder.yml  # 打包配置（win portable + extraResources 带扩展产物）
+├── package.json          # name=translatedoc-desktop-shell
+└── tools/
+    ├── verify_shell.py   # CDP 端到端验证（主页+设置子窗断言，输出 VERIFY_OK）
+    └── find-brand.py     # 定位残留旧品牌字样 DOM 节点
+```
+
+## 三、新机器环境准备
+
+1. **基础**：Node ≥ 20（实测 24.1.0）、pnpm、git、Python3 + `pip install pillow websocket-client`
+2. **网络**：外网经代理 `http://127.0.0.1:18080`（curl/npm/npx 加
+   `https_proxy=http://127.0.0.1:18080`；git 凭证在 `/run/shared/git/credentials`）
+3. **构建扩展本体**（仓库根目录）：
+   ```bash
+   pnpm install && pnpm build        # 产物：.output/chrome-mv3（约 47MB）
+   ```
+4. **安装壳依赖**：
+   ```bash
+   cd client/shell && npm install    # electron@45.8.2 + electron-builder@25
+   ```
+   Electron 二进制缓存：`~/.cache/electron/`；builder 缓存：`~/.cache/electron-builder/`
+5. **GUI 测试**（Linux 无显示环境）：`apt install xvfb`（或含 Xvfb 的镜像），
+   Electron 需 `--no-sandbox ELECTRON_DISABLE_SANDBOX=1`
+
+## 四、构建与发版
+
+```bash
+cd client/shell
+npx electron-builder --linux --dir                                   # Linux 解包（验证用）
+npx electron-builder --win portable                                  # Windows exe
+# 产物：dist/TranslateDoc-<版本>-portable.exe（约 108MB）
+```
+
+**发版前必须做的产物级验证**（0.2.3 教训：源码运行正常 ≠ 打包可用）：
+
+```bash
+npx asar list dist/win-unpacked/resources/app.asar
+# 必须包含：/main.cjs /brand.cjs /package.json /build/icon.png
+
+# 启动 Linux 解包产物（与 win 同一 asar），另开终端：
+ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a \
+  ./dist/linux-unpacked/translatedoc-desktop-shell --no-sandbox \
+  --remote-debugging-port=9227 --user-data-dir=/tmp/packed-ud &
+python3 tools/verify_shell.py    # 期望输出 VERIFY_OK, VERIFY_EXIT=0
+```
+
+**GitHub Release 上传**（exe 禁止入 git，GitHub 单文件限 100MB）：
+```bash
+TOK=$(grep -m1 github /run/shared/git/credentials | sed -E 's#https://([^:@]+)(:[^@]*)?@.*#\2#' | tr -d ':')
+RID=$(curl -s --proxy http://127.0.0.1:18080 -X POST -H "Authorization: token $TOK" \
+  https://api.github.com/repos/wangjun796/FluentRead/releases \
+  -d '{"tag_name":"desktop-<版本>","name":"TranslateDoc <版本> (Windows)","body":"...","draft":false}' \
+  | python3 -c "import json,sys;print(json.load(sys.stdin)['id'])")
+curl -s --proxy http://127.0.0.1:18080 -X POST -H "Authorization: token $TOK" \
+  -H "Content-Type: application/octet-stream" \
+  --data-binary @dist/TranslateDoc-<版本>-portable.exe \
+  "https://uploads.github.com/repos/wangjun796/FluentRead/releases/$RID/assets?name=TranslateDoc-<版本>-portable.exe"
+```
+
+## 五、今日修改记录（时间线）
+
+| 版本 | commit | 内容 | 关键教训 |
+|---|---|---|---|
+| 0.2.0 | `d5b70ad` | 壳方案首发：Electron 加载扩展本体 + document.html 直开 | 初用 Electron 37，PDF 导入报"文件损坏"——根因是插件 pdf.js v5 依赖 `Uint8Array.toHex`（Chrome 137+），**升级到 Electron 45.8.2（Chromium 146）解决**。排查路径：字节校验→worker 探测→页面内直调扩展内置 pdf.js |
+| 0.2.1 | `baf549b` | 品牌定制（FluentDoc/去页脚/靛蓝）+ 修复"设置不生效" | 设置不生效根因：Electron 不实现 `chrome.tabs.create` → BRAND_JS 注入 tabs shim + 按钮捕获改 `window.open`；子窗口注入用 **`did-create-window`**（`child-window-created` 签名不同） |
+| 0.2.2 | （见 git log） | **修复品牌注入真实运行态全失效**（用户截图反馈） | 根因：`dom-content-loaded` 不是 webContents 事件（正确为 **`dom-ready`**），监听从未触发；此前冒烟脚本"手动直调注入"掩盖了问题。教训：**验证必须走真实事件路径**。另加 did-finish-load/延时重试兜底、BRAND_JS 可重入、TreeWalker 全量替换文本、page-title-updated 拦截标题、Pillow 生成应用图标（rcedit 在 Linux 沙箱不可用 → 改 BrowserWindow `icon` 运行时注入） |
+| 0.2.3 | （见 git log） | **修复双击报错 `Cannot find module './brand.cjs'`**（用户截图反馈） | 根因：electron-builder `files` 白名单漏 brand.cjs，打包后主进程崩溃。教训：**必须校验打包产物**（asar list + 跑解包二进制），源码目录运行通过不算数 |
+| 0.2.4 | 本次 | **全局改名 TranslateDoc** | BRAND=TranslateDoc；OLD_NAMES=[流畅阅读, FluentRead, FluentDoc] 全部文本节点/title 替换；exe 名 TranslateDoc-0.2.4-portable.exe；appId com.translatedoc.desktop.shell |
+
+其他同日工作（旧自研阅读器 `client/src/`，已停维）：PDF 页面渲染双栏、
+原地覆盖块（坐标盒/fitOverlays/目录点线剥离/代码块跳过/粗体/居中）、
+PDF 导出（printToPDF 双语版式）、样式面板等，详见分支 `trae/agent-uleT9K` 历史。
+
+## 六、已知限制与注意
+
+1. **exe 文件图标**：Linux 下 rcedit 不可用，exe 本体仍是 Electron 默认图标；
+   窗口/任务栏运行时图标已通过 `BrowserWindow icon` 生效。如需 exe 图标，
+   在 Windows 机器上把 `signAndEditExecutable` 改 true 并配 `win.icon` 重打。
+2. **Win7/8 不支持**：Electron 45 要求 Win10+。若目标机是旧系统，需在
+   BRAND_JS 前注入 `Uint8Array.prototype.toHex` polyfill 并降回 Electron 37。
+3. **旧进程残留**：portable exe 解压到 `%TEMP%\<随机>`，测试新版本前先
+   任务管理器结束所有旧进程，避免误判。
+4. **下载完整性**：发版后核对 SHA256 与文件大小（GitHub 慢网易截断）。
+5. 沙箱环境 pkill 可能无效，停后台应用用工具的 StopCommand（command_id）。
+
+## 七、后续可选 TODO
+
+- [ ] NSIS 安装包版本（开始菜单快捷方式 + exe 图标）
+- [ ] exe 图标嵌入（需 Windows 或 wine 环境）
+- [ ] 自动更新检查（当前手动换 Release）
+- [ ] 扫描件 OCR（插件侧能力，桌面壳已天然继承，需验证）
+- [ ] 界面语言切换验证（插件 i18n 在壳内是否完整）
+
+## 附录：图标生成脚本
+
+`/tmp/gen_icon.py` 的仓库化副本见 `client/shell/tools/gen_icon.py`（若丢失，
+按 main.cjs 中 ICON_SVG 同款：512px 靛蓝渐变圆角矩形 + 三条白色文本线）。

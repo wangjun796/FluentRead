@@ -1,5 +1,5 @@
-appId: com.fluentdoc.desktop.shell
-productName: FluentDoc
+appId: com.translatedoc.desktop.shell
+productName: TranslateDoc
 directories:
   output: dist
 files:
@@ -15,5 +15,5 @@ win:
     - portable
   signAndEditExecutable: false
 portable:
-  artifactName: FluentDoc-${version}-portable.exe
+  artifactName: TranslateDoc-${version}-portable.exe
 asar: true

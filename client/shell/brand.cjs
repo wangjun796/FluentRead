@@ -1,6 +1,8 @@
 // 桌面壳品牌与主题定制：以注入方式改造插件文档页（不修改插件源码）。
 // 1) 去页脚（让语言更近/开源项目） 2) 品牌改名换图标 3) 靛蓝配色 4) 修复“设置”打不开（Electron 无 chrome.tabs.create）
-const BRAND = 'FluentDoc';
+const BRAND = 'TranslateDoc';
+// 需要替换掉的旧品牌字样（文本节点 / title 全量替换）
+const OLD_NAMES = ['流畅阅读', 'FluentRead', 'FluentDoc'];
 
 const THEME_CSS = `
 :root {
@@ -34,11 +36,15 @@ const BRAND_JS = `(() => {
     if (!brand) {
       var heads = document.querySelectorAll('[class*="brand"] strong, [class*="brand"] h1, [class*="brand"] b, header strong, header h1');
       for (var i = 0; i < heads.length; i++) {
-        if ((heads[i].textContent || '').trim() === '流畅阅读') { brand = heads[i].parentElement; break; }
+        var t = (heads[i].textContent || '').trim();
+        if (t === '流畅阅读' || t === 'FluentRead' || t === 'FluentDoc') { brand = heads[i].parentElement; break; }
       }
     }
     if (brand) {
-      var strong = brand.querySelector('strong') || [...brand.children].find((x) => (x.textContent || '').trim() === '流畅阅读');
+      var strong = brand.querySelector('strong') || [...brand.children].find((x) => {
+        var t = (x.textContent || '').trim();
+        return t === '流畅阅读' || t === 'FluentRead' || t === 'FluentDoc';
+      });
       if (strong && strong.textContent !== BRAND) strong.textContent = BRAND;
       brand.setAttribute('aria-label', BRAND + ' 文档翻译');
       var media = brand.querySelector('img, svg, picture, [class*="logo"], [class*="icon"]');
@@ -89,16 +95,22 @@ const BRAND_JS = `(() => {
     }, true);
   }
   function applyText() {
-    // 兜底：把页面里所有“流畅阅读”字样（按钮/下拉项等）替换为壳品牌
-    if (document.title && document.title.indexOf('流畅阅读') >= 0) {
-      document.title = document.title.split('流畅阅读').join(BRAND);
+    // 兜底：把页面里所有旧品牌字样（流畅阅读/FluentRead/FluentDoc，含按钮、
+    // 下拉项、说明文字、title）替换为壳品牌 TranslateDoc
+    var OLD = ${JSON.stringify(OLD_NAMES)};
+    function swap(str) {
+      for (var i = 0; i < OLD.length; i++) {
+        if (str.indexOf(OLD[i]) >= 0) str = str.split(OLD[i]).join(BRAND);
+      }
+      return str;
     }
+    if (document.title && document.title !== swap(document.title)) document.title = swap(document.title);
     if (!document.body) return;
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     var node;
     while ((node = walker.nextNode())) {
-      if (node.nodeValue && node.nodeValue.indexOf('流畅阅读') >= 0) {
-        node.nodeValue = node.nodeValue.split('流畅阅读').join(BRAND);
+      if (node.nodeValue && OLD.some(function (w) { return node.nodeValue.indexOf(w) >= 0; })) {
+        node.nodeValue = swap(node.nodeValue);
       }
     }
   }
@@ -113,4 +125,4 @@ const BRAND_JS = `(() => {
   applySettings();
 })()`;
 
-module.exports = { BRAND, THEME_CSS, BRAND_JS };
+module.exports = { BRAND, OLD_NAMES, THEME_CSS, BRAND_JS };

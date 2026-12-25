@@ -3,7 +3,14 @@
 const { app, BrowserWindow, shell, session, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { BRAND, THEME_CSS, BRAND_JS } = require('./brand.cjs');
+const { BRAND, OLD_NAMES, THEME_CSS, BRAND_JS } = require('./brand.cjs');
+
+// 页面标题里的旧品牌统一换成壳品牌
+function brandTitle(title) {
+  let out = String(title || '');
+  for (const name of OLD_NAMES) out = out.split(name).join(BRAND);
+  return out || `${BRAND} · 文档翻译`;
+}
 
 // 对任意文档/设置窗口注入品牌定制与 tabs 兜底。
 // 注意：webContents 无 dom-content-loaded 事件，正确事件是 dom-ready；
@@ -21,9 +28,7 @@ function decorate(contents) {
   contents.on('page-title-updated', (event) => {
     event.preventDefault();
     const browserWindow = contents.getWindow ? contents.getWindow() : null;
-    if (browserWindow) {
-      browserWindow.setTitle(String(event.title || '').replace('流畅阅读', BRAND) || `${BRAND} · 文档翻译`);
-    }
+    if (browserWindow) browserWindow.setTitle(brandTitle(event.title));
   });
 }
 
@@ -70,7 +75,7 @@ app.whenReady().then(() => {
   // 窗口标题固定为壳品牌（页面 <title> 仍写着插件名）
   win.on('page-title-updated', (event) => {
     event.preventDefault();
-    win.setTitle(String(event.title || '').replace('流畅阅读', BRAND) || `${BRAND} · 文档翻译`);
+    win.setTitle(brandTitle(event.title));
   });
   // 页面内 target=_blank / 外链交给系统浏览器；扩展页 window.open（设置/翻译设置）开子窗口
   win.webContents.setWindowOpenHandler(({ url }) => {

@@ -22,6 +22,7 @@ export function normalizeItems(rawItems) {
       y: -transform[5],
       w: Math.abs(it.width) || str.length * h * 0.5,
       h,
+      bold: /bold|black|heavy|semibold|medibold|dbldot|\\bhd\\b/i.test(String(it.fontName || '')),
       trailingSpace: false,
     });
   }
@@ -87,8 +88,10 @@ export function groupItemsIntoLines(items) {
     }
     const x0 = titleItems[0].x;
     const x1 = Math.max(...titleItems.map((it) => it.x + (it.w || 0)));
+    const boldCount = titleItems.filter((it) => it.bold).length;
     return {
       y: line.y, h: line.h, text: trimmed, leader,
+      bold: titleItems.length ? boldCount / titleItems.length >= 0.5 : false,
       x: x0, w: Math.max((x1 - x0) * widthRatio, line.h),
     };
   }).filter((line) => line.text);
@@ -112,6 +115,7 @@ export function paragraphsWithBoxes(lines) {
   let prevLine = null;
   let lineCount = 0;
   let codeLines = 0;
+  let boldLines = 0;
   // 代码行强特征：花括号 / 行注释 / 十六进制字面量
   const CODE_RE = /[{}]|\/\/|0x[0-9a-fA-F]{2}/;
   const extend = (line) => {
@@ -129,17 +133,19 @@ export function paragraphsWithBoxes(lines) {
   const flush = () => {
     if (current && current.trim()) {
       const code = lineCount >= 3 && codeLines / lineCount >= 0.6;
-      paragraphs.push({ text: current.trim(), box: { ...box, fs: firstLineH }, code });
+      paragraphs.push({ text: current.trim(), box: { ...box, fs: firstLineH }, code, bold: lineCount ? boldLines / lineCount >= 0.5 : false });
     }
     current = null;
     box = null;
     lineCount = 0;
     codeLines = 0;
+    boldLines = 0;
   };
   const start = (line) => {
     current = line.text;
     extend(line);
     lineCount = 1;
+    boldLines = line.bold ? 1 : 0;
     codeLines = CODE_RE.test(line.text) ? 1 : 0;
   };
   for (const line of lines) {
@@ -165,6 +171,7 @@ export function paragraphsWithBoxes(lines) {
         current = joinLines(current, line.text);
         extend(line);
         lineCount += 1;
+        if (line.bold) boldLines += 1;
         if (CODE_RE.test(line.text)) codeLines += 1;
       }
     }

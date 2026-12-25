@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createCanvas, Path2D, ImageData, DOMMatrix, Image } from '@napi-rs/canvas';
+import { createCanvas, Path2D, ImageData, DOMMatrix, Image, loadImage } from '@napi-rs/canvas';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -104,4 +104,17 @@ export async function renderPdfPages(filePath, outDir, { scale = 1.6, onProgress
 
 async function exists(p) {
   try { await fs.access(p); return true; } catch { return false; }
+}
+
+// 导出画质“紧凑”：把页面 PNG 等比缩小后重编码，显著减小 PDF 体积
+export async function shrinkPngToBuffer(filePath, factor = 0.55) {
+  installCanvasGlobals();
+  const input = await fs.readFile(filePath);
+  const src = await loadImage(input);
+  const canvas = createCanvas(Math.max(1, Math.round(src.width * factor)), Math.max(1, Math.round(src.height * factor)));
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+  return canvas.toBuffer('image/png');
 }

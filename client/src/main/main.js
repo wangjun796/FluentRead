@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, documentId } from './store.js';
 import { extractPdfParagraphs, extractTextFile } from './pdf.js';
-import { renderPdfPages, pagesDirFor } from './render.js';
+import { renderPdfPages, pagesDirFor, shrinkPngToBuffer } from './render.js';
 import { translateParagraphs, testService } from './translate.js';
 import { normalizeChatEndpoint } from './translate-core.js';
 
@@ -200,13 +200,28 @@ function registerIpc() {
   });
 
   // PDF 导出：双语=每源页一页横版（左原文页图/右译文），译文=竖版连续文本
-  ipcMain.handle('export:pdf', async (_event, { name, format, sections, pageImages }) => {
+  // quality: compact=页面图缩小重编码；high=按 2.6 倍高清重渲染；pageRange=[start,end] 过滤页
+  ipcMain.handle('export:pdf', async (_event, { name, format, sections, pageImages, quality, pageRange, docId, filePath }) => {
     const baseName = name.replace(/\.[^.]+$/, '');
     const bilingual = format === 'bilingual';
     const title = bilingual ? '双语对照' : '译文';
+    let useSections = sections;
+    if (Array.isArray(pageRange) && pageRange.length === 2) {
+      useSections = sections.filter((s) => s.page >= pageRange[0] && s.page <= pageRange[1]);
+    }
+    let imgs = pageImages || {};
+    let imageToBuffer = null;
+    if (bilingual && quality === 'high' && docId && filePath) {
+      const hiDir = path.join(pagesDirFor(app.getPath('userData'), docId), 'hi');
+      const r = await renderPdfPages(filePath, hiDir, { scale: 2.6 });
+      imgs = {};
+      r.files.forEach((f, i) => { imgs[i + 1] = pathToFileURL(f).href; });
+    } else if (bilingual && quality === 'compact') {
+      imageToBuffer = (fileUrl) => shrinkPngToBuffer(fileURLToPath(fileUrl), 0.55);
+    }
     const html = bilingual
-      ? await buildBilingualPdfHtml(name, sections, pageImages || {})
-      : buildTranslationPdfHtml(name, sections);
+      ? await buildBilingualPdfHtml(name, useSections, imgs, { imageToBuffer })
+      : buildTranslationPdfHtml(name, useSections);
     const result = await dialog.showSaveDialog(mainWindow, {
       title: `导出${title}`,
       defaultPath: `${baseName}-${title}.pdf`,
@@ -397,7 +412,7 @@ body{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;color:#1f
 p{margin:0 0 4mm}
 `;
 
-async function buildBilingualPdfHtml(name, sections, pageImages) {
+async function buildBilingualPdfHtml(name, sections, pageImages, { imageToBuffer } = {}) {
   const pages = groupSectionsByPage(sections);
   const spreads = [];
   for (const pg of pages) {
@@ -405,7 +420,7 @@ async function buildBilingualPdfHtml(name, sections, pageImages) {
     let left = null;
     if (fileUrl) {
       try {
-        const buf = await fs.readFile(fileURLToPath(fileUrl));
+        const buf = imageToBuffer ? await imageToBuffer(fileUrl) : await fs.readFile(fileURLToPath(fileUrl));
         left = `<div class="col left"><img src="data:image/png;base64,${buf.toString('base64')}" alt="第 ${pg.page} 页"></div>`;
       } catch {
         left = null;
@@ -535,15 +550,27 @@ async function bootstrap() {
     mainWindow.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
         try {
-          const report = await mainWindow.webContents.executeJavaScript(`({
-            view: document.querySelector('#view .reader') ? 'reader' : 'other',
-            spreads: document.querySelectorAll('.page-block.spread').length,
-            srcPanes: document.querySelectorAll('.pdf-pane.src img.pane-bg').length,
-            dstPanes: document.querySelectorAll('.pdf-pane.dst').length,
-            pdfItems: document.querySelectorAll('#download-menu .dropdown-item').length,
-          })`);
+          const report = await mainWindow.webContents.executeJavaScript(`(async () => {
+            const r = {
+              view: document.querySelector('#view .reader') ? 'reader' : 'other',
+              spreads: document.querySelectorAll('.page-block.spread').length,
+              srcPanes: document.querySelectorAll('.pdf-pane.src img.pane-bg').length,
+              dstPanes: document.querySelectorAll('.pdf-pane.dst').length,
+              pdfItems: document.querySelectorAll('#download-menu .dropdown-item').length,
+              styleBtn: Boolean(document.querySelector('#btn-style')),
+            };
+            // 打开样式面板与 PDF 导出弹窗验证交互存在
+            document.querySelector('#btn-style')?.click();
+            r.stylePanel = !document.querySelector('#style-panel')?.classList.contains('hidden');
+            document.querySelector('#btn-download')?.click();
+            document.querySelector('#download-menu .dropdown-item[data-format="bilingual-pdf"]')?.click();
+            r.pdfModal = Boolean(document.querySelector('#pdf-opt-mask'));
+            document.querySelector('#mo-cancel')?.click();
+            return r;
+          })()`);
           console.log('READER_SMOKE ' + JSON.stringify(report));
-          const ok = report.view === 'reader' && report.spreads > 0 && report.srcPanes > 0 && report.dstPanes > 0 && report.pdfItems >= 6;
+          const ok = report.view === 'reader' && report.spreads > 0 && report.srcPanes > 0 && report.dstPanes > 0
+            && report.pdfItems >= 6 && report.styleBtn && report.stylePanel && report.pdfModal;
           console.log(ok ? 'READER_SMOKE_OK' : 'READER_SMOKE_FAIL');
           if (process.env.FLUENTREAD_SMOKE_TRANSLATE === '1') {
             await mainWindow.webContents.executeJavaScript(

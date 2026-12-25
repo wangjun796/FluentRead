@@ -138,3 +138,15 @@ test('代码块段落标记 code=true，普通段落不受影响', () => {
   ]);
   assert.equal(normal[0].code, false);
 });
+
+test('粗体字体名识别：标题段 bold=true，正文 false', () => {
+  const items = [
+    { str: 'Abstract', transform: [1, 0, 0, 10, 50, 400], height: 10, width: 60, fontName: 'BCDFEE+TimesNewRomanPS-BoldMT' },
+    { str: 'Normal body text line one.', transform: [1, 0, 0, 10, 50, 300], height: 10, width: 160, fontName: 'ABCDEF+TimesNewRomanPSMT' },
+    { str: 'Normal body text line two.', transform: [1, 0, 0, 10, 50, 288], height: 10, width: 160, fontName: 'ABCDEF+TimesNewRomanPSMT' },
+  ];
+  const paras = paragraphBoxesFromPage(items);
+  assert.equal(paras.length, 2);
+  assert.equal(paras[0].bold, true);
+  assert.equal(paras[1].bold, false);
+});

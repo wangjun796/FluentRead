@@ -318,7 +318,33 @@ input, select { font-family: inherit; }
   word-break: break-all; animation: ovl-in .3s ease;
 }
 @keyframes ovl-in { from { opacity: 0; } to { opacity: 1; } }
+.pdf-pane .ovl.bold { font-weight: 700; }
 [data-theme="dark"] .pdf-pane .ovl { color: #1f2329; }
+
+/* 阅读样式面板 */
+.style-panel { min-width: 220px; padding: 10px 12px; }
+.style-panel label { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 5px 0; color: var(--text-2); }
+.style-panel input[type="range"] { flex: 1; accent-color: var(--accent); }
+.style-panel span { width: 42px; text-align: right; font-size: 12px; }
+.style-panel .st-check { cursor: pointer; }
+
+/* PDF 导出选项弹窗 */
+.modal-mask {
+  position: fixed; inset: 0; background: rgba(15, 18, 23, .45); z-index: 90;
+  display: flex; align-items: center; justify-content: center;
+}
+.modal {
+  width: 380px; background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  padding: 20px 22px; box-shadow: 0 16px 48px rgba(0, 0, 0, .22);
+}
+.modal h3 { margin: 0 0 14px; font-size: 16px; }
+.mo-field { display: flex; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 12px; color: var(--text-2); }
+.mo-field > span { width: 64px; flex: none; }
+.mo-field select, .mo-field input {
+  flex: 1; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px;
+  background: var(--bg); color: var(--text); font-size: 13px; outline: none;
+}
+.mo-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 @media (max-width: 1100px) {
   .spread-cols { grid-template-columns: 1fr; }
 }

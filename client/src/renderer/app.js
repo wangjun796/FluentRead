@@ -449,12 +449,17 @@ function overlayHtml(p, index) {
   // 原文居中的段落（标题/封面），译文同样居中
   const center = Math.abs(r.x + r.w / 2 - size.width / 2) < size.width * 0.04;
   const style = `left:${left}%;top:${top}%;width:${width}%;height:${height}%;${center ? 'text-align:center;' : ''}`;
-  return `<div class="ovl" data-idx="${index}" style="${style}">${esc(t)}</div>`;
+  return `<div class="ovl${p.bold ? ' bold' : ''}" data-idx="${index}" style="${style}">${esc(t)}</div>`;
 }
 
-// 按覆盖块实际宽高收缩字号，避免译文溢出/裁切
+function readerStyle() {
+  return state.settings.basic.readerStyle || { fontScale: 1, lineHeight: 1.18, serif: false };
+}
+
+// 按覆盖块实际宽高收缩字号（对齐插件 fitPdfBlockText：下限 45%），仍溢出则省略号截断
 function fitOverlays(scope) {
   const root = scope || document;
+  const rs = readerStyle();
   root.querySelectorAll('.pdf-pane.dst .ovl').forEach((el) => {
     const index = Number(el.dataset.idx);
     const p = state.doc?.paragraphs?.[index];
@@ -463,15 +468,26 @@ function fitOverlays(scope) {
     const pane = el.parentElement;
     const scale = (pane.clientWidth || size.width) / size.width;
     const r = p.rect;
-    const base = Math.max((r.fs || r.h) * scale * 0.95, 6);
-    const min = base * 0.55;
+    const base = Math.max((r.fs || r.h) * scale * 0.95 * (rs.fontScale || 1), 6);
+    const min = base * 0.45;
     let fs = base;
     el.style.fontSize = `${fs}px`;
+    el.style.lineHeight = String(rs.lineHeight || 1.18);
+    el.style.fontFamily = rs.serif
+      ? 'Georgia, "Times New Roman", "Songti SC", "SimSun", serif'
+      : '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
     let guard = 0;
-    while (el.scrollHeight > el.clientHeight + 1 && fs > min && guard < 14) {
+    while (el.scrollHeight > el.clientHeight + 1 && fs > min && guard < 16) {
       fs = Math.max(fs * 0.9, min);
       el.style.fontSize = `${fs}px`;
       guard += 1;
+    }
+    if (el.scrollHeight > el.clientHeight + 1) {
+      const clamp = Math.max(1, Math.floor(el.clientHeight / (fs * (rs.lineHeight || 1.18))));
+      el.style.display = '-webkit-box';
+      el.style.webkitBoxOrient = 'vertical';
+      el.style.webkitLineClamp = String(clamp);
+      el.style.textOverflow = 'ellipsis';
     }
   });
 }
@@ -518,6 +534,7 @@ function renderReader() {
   const view = $('#view');
   const mode = state.visibleMode;
   const translating = Boolean(state.progress);
+  const rs = readerStyle();
   const pages = buildPages();
   const translatedCount = state.translations.filter((t) => t && t.trim()).length;
   const totalCount = doc.paragraphs.length;
@@ -552,6 +569,14 @@ function renderReader() {
           <button data-mode="original" class="${mode === 'original' ? 'active' : ''}">原文</button>
           <button data-mode="bilingual" class="${mode === 'bilingual' ? 'active' : ''}">双语</button>
           <button data-mode="translation" class="${mode === 'translation' ? 'active' : ''}">译文</button>
+        </div>
+        <div class="dropdown" id="style-dropdown">
+          <button class="btn small" id="btn-style">样式 ▾</button>
+          <div class="dropdown-menu hidden style-panel" id="style-panel">
+            <label>字号 <input type="range" id="st-font" min="0.8" max="1.6" step="0.05" value="${rs.fontScale}"><span id="st-font-v">${Math.round(rs.fontScale * 100)}%</span></label>
+            <label>行距 <input type="range" id="st-lh" min="1" max="1.8" step="0.05" value="${rs.lineHeight}"><span id="st-lh-v">${rs.lineHeight.toFixed(2)}</span></label>
+            <label class="st-check"><input type="checkbox" id="st-serif" ${rs.serif ? 'checked' : ''}> 衬线字体</label>
+          </div>
         </div>
         <div class="dropdown" id="download-dropdown">
           <button class="btn small" id="btn-download">下载 ▾</button>
@@ -627,12 +652,48 @@ function bindReaderEvents(pages, translating) {
   $('#btn-download').addEventListener('click', (e) => {
     e.stopPropagation();
     $('#download-menu').classList.toggle('hidden');
+    $('#style-panel')?.classList.add('hidden');
   });
   document.querySelectorAll('#download-menu .dropdown-item').forEach((item) => {
     item.addEventListener('click', async () => {
       $('#download-menu').classList.add('hidden');
-      await doExport(item.dataset.format);
+      const fmt = item.dataset.format;
+      if (fmt === 'bilingual-pdf' || fmt === 'translation-pdf') openPdfOptions(fmt);
+      else await doExport(fmt);
     });
+  });
+
+  // 阅读样式面板（对齐插件：字号/行距/衬线）
+  $('#btn-style')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('#style-panel').classList.toggle('hidden');
+    $('#download-menu').classList.add('hidden');
+  });
+  const applyStyle = async () => {
+    fitOverlays(document);
+    await saveSettings();
+  };
+  const stFont = $('#st-font');
+  if (stFont) {
+    stFont.addEventListener('input', () => {
+      state.settings.basic.readerStyle = { ...readerStyle(), fontScale: parseFloat(stFont.value) };
+      $('#st-font-v').textContent = `${Math.round(parseFloat(stFont.value) * 100)}%`;
+      fitOverlays(document);
+    });
+    stFont.addEventListener('change', applyStyle);
+  }
+  const stLh = $('#st-lh');
+  if (stLh) {
+    stLh.addEventListener('input', () => {
+      state.settings.basic.readerStyle = { ...readerStyle(), lineHeight: parseFloat(stLh.value) };
+      $('#st-lh-v').textContent = parseFloat(stLh.value).toFixed(2);
+      fitOverlays(document);
+    });
+    stLh.addEventListener('change', applyStyle);
+  }
+  $('#st-serif')?.addEventListener('change', (e) => {
+    state.settings.basic.readerStyle = { ...readerStyle(), serif: e.target.checked };
+    applyStyle();
   });
 
   $('#btn-retranslate').addEventListener('click', () => {
@@ -648,22 +709,79 @@ function bindReaderEvents(pages, translating) {
   });
 }
 
+// PDF 导出选项（对齐插件：画质预设 + 页码范围）
+function openPdfOptions(format) {
+  const old = document.getElementById('pdf-opt-mask');
+  if (old) old.remove();
+  const maxPage = state.doc.pageCount || (buildPages().at(-1)?.page || 1);
+  const bilingual = format === 'bilingual-pdf';
+  const mask = document.createElement('div');
+  mask.id = 'pdf-opt-mask';
+  mask.className = 'modal-mask';
+  mask.innerHTML = `
+  <div class="modal">
+    <h3>${bilingual ? '导出双语对照 PDF' : '导出译文 PDF'}</h3>
+    <label class="mo-field"><span>画质</span>
+      <select id="mo-quality">
+        <option value="compact">紧凑（体积小）</option>
+        <option value="balanced" selected>均衡（推荐）</option>
+        <option value="high">高保真（清晰，较慢）</option>
+      </select>
+    </label>
+    <label class="mo-field"><span>页码范围</span>
+      <input id="mo-range" placeholder="如 1-5，留空为全部（共 ${maxPage} 页）">
+    </label>
+    <div class="mo-actions">
+      <button class="btn" id="mo-cancel">取消</button>
+      <button class="btn primary" id="mo-ok">导出</button>
+    </div>
+  </div>`;
+  document.body.appendChild(mask);
+  const close = () => mask.remove();
+  mask.addEventListener('click', (e) => { if (e.target === mask) close(); });
+  $('#mo-cancel').addEventListener('click', close);
+  $('#mo-ok').addEventListener('click', async () => {
+    const quality = $('#mo-quality').value;
+    const rangeText = $('#mo-range').value.trim();
+    let pageRange = null;
+    if (rangeText) {
+      const m = rangeText.match(/^(\d+)\s*(?:-|~|至)\s*(\d+)$/) || rangeText.match(/^(\d+)$/);
+      if (!m) { toast('页码范围格式：起始-结束'); return; }
+      const start = Math.max(1, parseInt(m[1], 10));
+      const end = Math.min(maxPage, parseInt(m[2] ?? m[1], 10));
+      if (end < start) { toast('页码范围无效'); return; }
+      pageRange = [start, end];
+    }
+    close();
+    await doExportPdf(format, quality, pageRange);
+  });
+}
+
+async function doExportPdf(format, quality, pageRange) {
+  const sections = state.doc.paragraphs.map((p, i) => ({ source: p.text, translation: state.translations[i], page: p.page }));
+  if (sections.every((s) => !s.translation || !s.translation.trim())) {
+    toast('尚无译文，请先完成翻译');
+    return;
+  }
+  toast(quality === 'high' ? '正在准备高保真页面…' : '正在生成 PDF…');
+  const result = await api.export.pdf({
+    name: state.doc.name,
+    format: format === 'bilingual-pdf' ? 'bilingual' : 'translation',
+    sections,
+    pageImages: state.pageImages,
+    quality,
+    pageRange,
+    docId: state.doc.docId,
+    filePath: state.doc.localPath || state.doc.source,
+  });
+  if (result.ok) toast(`已导出：${result.filePath}`);
+  else if (result.error) toast(result.error);
+}
+
 async function doExport(format) {
   const sections = state.doc.paragraphs.map((p, i) => ({ source: p.text, translation: state.translations[i], page: p.page }));
   if (format === 'bilingual-pdf' || format === 'translation-pdf') {
-    if (sections.every((s) => !s.translation || !s.translation.trim())) {
-      toast('尚无译文，请先完成翻译');
-      return;
-    }
-    toast('正在生成 PDF…');
-    const result = await api.export.pdf({
-      name: state.doc.name,
-      format: format === 'bilingual-pdf' ? 'bilingual' : 'translation',
-      sections,
-      pageImages: state.pageImages,
-    });
-    if (result.ok) toast(`已导出：${result.filePath}`);
-    else if (result.error) toast(result.error);
+    openPdfOptions(format);
     return;
   }
   const result = await api.export.save({ name: state.doc.name, format, sections });

@@ -1,0 +1,16 @@
+{
+  "name": "translatedoc-desktop-shell",
+  "productName": "TranslateDoc",
+  "version": "0.2.8",
+  "private": true,
+  "description": "Electron 壳：加载 FluentRead 浏览器扩展本体，提供与插件完全一致的 PDF 双语翻译桌面客户端",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^25.1.8"
+  }
+}

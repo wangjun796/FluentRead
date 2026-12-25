@@ -1,0 +1,158 @@
+// 桌面壳品牌与主题定制：以注入方式改造插件文档页（不修改插件源码）。
+// 1) 去页脚（让语言更近/开源项目） 2) 品牌改名换图标 3) 靛蓝配色 4) 修复“设置”打不开（Electron 无 chrome.tabs.create）
+const BRAND = 'TranslateDoc';
+// 需要替换掉的旧品牌字样（文本节点 / title 全量替换）
+const OLD_NAMES = ['流畅阅读', 'FluentRead', 'FluentDoc'];
+
+const THEME_CSS = `
+:root {
+  --brand: #6366f1 !important;
+  --brand-strong: #818cf8 !important;
+  --brand-soft: rgba(99, 102, 241, .16) !important;
+  --fr-color-brand-action: #4f46e5 !important;
+  --fr-color-brand-action-hover: #6366f1 !important;
+  --fr-color-brand-action-gradient: linear-gradient(135deg, #6366f1, #4338ca) !important;
+  --fr-color-brand-action-gradient-hover: linear-gradient(135deg, #818cf8, #4f46e5) !important;
+  --fr-shadow-brand-action: 0 4px 14px rgba(79, 70, 229, .24) !important;
+  --fr-shadow-brand-action-hover: 0 5px 16px rgba(79, 70, 229, .32) !important;
+}
+/* 品牌区/工具栏的扩展图标一律隐藏（用户要求去掉图标，且 data-URI 图标在部分环境渲染为破图占位符） */
+img[src*="/icon/"] { display: none !important; }
+`;
+
+const BRAND_JS = `(() => {
+  if (window.__fluentdocShell) {
+    // 已初始化过：仅重跑一次应用（Vue 可能晚渲染）
+    if (window.__fluentdocApply) window.__fluentdocApply();
+    return;
+  }
+  window.__fluentdocShell = true;
+  var BRAND = '${BRAND}';
+  var IS_OPTIONS = location.pathname.indexOf('options.html') >= 0;
+  function applyBrand() {
+    // 所有扩展图标（品牌区“A中”图标等）直接隐藏，不再替换为 data-URI 图标
+    // （部分环境渲染为破图占位符）。阅读器工具栏“返回首页”按钮只有一枚图标，
+    // 隐藏后补一个纯文本“‹”字形，保证返回入口仍可见可点。
+    var imgs = document.querySelectorAll('img[src*="/icon/"]');
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      var homeBtn = img.closest ? img.closest('.taskbar-home-button') : null;
+      img.style.setProperty('display', 'none', 'important');
+      if (homeBtn && !homeBtn.querySelector('.fd-home-glyph')) {
+        var glyph = document.createElement('span');
+        glyph.className = 'fd-home-glyph';
+        glyph.textContent = '\u2190';
+        glyph.style.cssText = 'font-size:20px;line-height:1;font-weight:700;display:inline-block;padding:0 3px';
+        homeBtn.appendChild(glyph);
+      }
+    }
+    var brand = document.querySelector('.document-brand');
+    if (!brand) {
+      var heads = document.querySelectorAll('[class*="brand"] strong, [class*="brand"] h1, [class*="brand"] b, header strong, header h1');
+      for (var j = 0; j < heads.length; j++) {
+        var ht = (heads[j].textContent || '').trim();
+        if (ht === '流畅阅读' || ht === 'FluentRead' || ht === 'FluentDoc') { brand = heads[j].parentElement; break; }
+      }
+    }
+    if (brand) brand.setAttribute('aria-label', BRAND + ' 文档翻译');
+  }
+  function applyOptionsSimplify() {
+    // 设置页只保留“翻译服务（模型配置）”：隐藏左侧导航，强制切到 services 分区
+    if (!IS_OPTIONS) return;
+    if (!document.getElementById('fd-options-style')) {
+      var style = document.createElement('style');
+      style.id = 'fd-options-style';
+      style.textContent = '.sidebar, .mobile-settings-navigation { display: none !important; }';
+      document.head.appendChild(style);
+    }
+    if (location.hash !== '#settings-services') {
+      var link = document.querySelector('a[href="#settings-services"], [data-section="settings-services"]');
+      if (link) { link.click(); } else { location.hash = '#settings-services'; }
+    }
+    // services 分区内的页签：直达“模型服务商”（自定义 OpenAI 兼容端点配置处）
+    var tabs = document.querySelectorAll('.sidebar ~ * [role="tab"], [class*="tab"] button, [class*="tab"] a, button, a');
+    for (var k = 0; k < tabs.length; k++) {
+      var tt = (tabs[k].textContent || '').trim();
+      if (tt === '模型服务商' || tt === 'Model providers' || tt === 'Model Providers') { tabs[k].click(); break; }
+    }
+  }
+  function applyFooter() {
+    var nodes = document.querySelectorAll('span, a, div, p');
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.childElementCount > 0 || !node.parentElement || node === document.body) continue;
+      var text = node.textContent || '';
+      if (text.indexOf('让语言更近') >= 0 || text.indexOf('让世界更大') >= 0 || text.indexOf('开源项目') >= 0) {
+        node.remove();
+      }
+    }
+  }
+  function applySettings() {
+    // Electron 未实现 chrome.tabs.create：document 页“设置”按钮点击后无响应。
+    // 捕获点击改用 window.open（壳的 setWindowOpenHandler 会开子窗口）。
+    try {
+      if (window.chrome && !window.chrome.tabs) {
+        Object.defineProperty(window.chrome, 'tabs', {
+          value: { create: function (options) { window.open((options && options.url) || ''); return Promise.resolve({}); } },
+          configurable: true,
+        });
+      }
+    } catch (e) { /* 只读则忽略，按钮捕获逻辑兜底 */ }
+    document.addEventListener('click', function (event) {
+      var el = event.target && event.target.closest ? event.target.closest('button, a, [role="button"]') : null;
+      if (!el) return;
+      var label = (el.textContent || '').trim();
+      if (label !== '设置' && label !== 'Settings') return;
+      event.preventDefault();
+      event.stopPropagation();
+      // 简化版设置：一律直达“翻译服务（模型配置）”分区
+      window.open(chrome.runtime.getURL('options.html') + '#settings-services');
+    }, true);
+  }
+  function applyText() {
+    // 兜底：把页面里所有旧品牌字样（流畅阅读/FluentRead/FluentDoc，含按钮、
+    // 下拉项、说明文字、title）替换为壳品牌 TranslateDoc
+    var OLD = ${JSON.stringify(OLD_NAMES)};
+    function swap(str) {
+      for (var i = 0; i < OLD.length; i++) {
+        if (str.indexOf(OLD[i]) >= 0) str = str.split(OLD[i]).join(BRAND);
+      }
+      return str;
+    }
+    if (document.title && document.title !== swap(document.title)) document.title = swap(document.title);
+    if (!document.body) return;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeValue && OLD.some(function (w) { return node.nodeValue.indexOf(w) >= 0; })) {
+        node.nodeValue = swap(node.nodeValue);
+      }
+    }
+  }
+  function applyBatchGuard() {
+    // 桌面端自动关闭“多段合并翻译”：合并批次 + 推理型模型（如 Qwen3.8）单请求
+    // 常超插件 120s 默认超时，导致“翻译中断”0/N 不动；逐段小请求可在超时内完成。
+    // 仅未手动动过该复选框时生效（isTrusted 区分用户点击），用户仍可手动开启。
+    var inputs = document.querySelectorAll('.document-batch-translation input[type="checkbox"]');
+    for (var j = 0; j < inputs.length; j++) {
+      var inp = inputs[j];
+      if (!inp.__fdGuardBound) {
+        inp.__fdGuardBound = true;
+        inp.addEventListener('click', function (e) { if (e.isTrusted) this.__fdUserTouched = true; }, true);
+      }
+      if (inp.__fdUserTouched || inp.disabled || !inp.checked) continue;
+      inp.click();
+    }
+  }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); }
+  var timer = 0;
+  new MutationObserver(function () {
+    clearTimeout(timer);
+    timer = setTimeout(applyAll, 120);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  window.__fluentdocApply = applyAll;
+  applyAll();
+  applySettings();
+})()`;
+
+module.exports = { BRAND, OLD_NAMES, THEME_CSS, BRAND_JS };

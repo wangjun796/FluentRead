@@ -62,6 +62,7 @@ npx electron-builder --win portable                                  # Windows e
 **发版前必须做的产物级验证**（0.2.3 教训：源码运行正常 ≠ 打包可用）：
 
 ```bash
+# 0) 起 mock 模型服务（验证 CORS/翻译链路）：python3 tools/mock_llm.py &
 npx asar list dist/win-unpacked/resources/app.asar
 # 必须包含：/main.cjs /brand.cjs /package.json /build/icon.png
 
@@ -93,7 +94,8 @@ curl -s --proxy http://127.0.0.1:18080 -X POST -H "Authorization: token $TOK" \
 | 0.2.1 | `baf549b` | 品牌定制（FluentDoc/去页脚/靛蓝）+ 修复"设置不生效" | 设置不生效根因：Electron 不实现 `chrome.tabs.create` → BRAND_JS 注入 tabs shim + 按钮捕获改 `window.open`；子窗口注入用 **`did-create-window`**（`child-window-created` 签名不同） |
 | 0.2.2 | （见 git log） | **修复品牌注入真实运行态全失效**（用户截图反馈） | 根因：`dom-content-loaded` 不是 webContents 事件（正确为 **`dom-ready`**），监听从未触发；此前冒烟脚本"手动直调注入"掩盖了问题。教训：**验证必须走真实事件路径**。另加 did-finish-load/延时重试兜底、BRAND_JS 可重入、TreeWalker 全量替换文本、page-title-updated 拦截标题、Pillow 生成应用图标（rcedit 在 Linux 沙箱不可用 → 改 BrowserWindow `icon` 运行时注入） |
 | 0.2.3 | （见 git log） | **修复双击报错 `Cannot find module './brand.cjs'`**（用户截图反馈） | 根因：electron-builder `files` 白名单漏 brand.cjs，打包后主进程崩溃。教训：**必须校验打包产物**（asar list + 跑解包二进制），源码目录运行通过不算数 |
-| 0.2.4 | 本次 | **全局改名 TranslateDoc** | BRAND=TranslateDoc；OLD_NAMES=[流畅阅读, FluentRead, FluentDoc] 全部文本节点/title 替换；exe 名 TranslateDoc-0.2.4-portable.exe；appId com.translatedoc.desktop.shell |
+| 0.2.4 | （见 git log） | **全局改名 TranslateDoc** | BRAND=TranslateDoc；OLD_NAMES=[流畅阅读, FluentRead, FluentDoc] 全部文本节点/title 替换；exe 名、productName、appId 同步 |
+| 0.2.5 | 本次 | **修复桌面端点击翻译无进展** + 设置简化 + 去"A中"图标 | 翻译无进展根因：文档页翻译是页面内直接 fetch，**Electron 不实现扩展 host_permissions 的 CORS 豁免**，请求被同源策略拦截 → 主窗口 `webSecurity: false`（本地壳可接受）。设置简化：options 页隐藏 `.sidebar` 导航、直达 `#settings-services` 并自动点击"模型服务商"页签；文档页"设置"按钮一律开 services。"A中"图标：不再隐藏+插入新图标，改为把所有 `img[src*="/icon/"]`（品牌区/阅读器 home 按钮）的 src 替换为壳品牌 SVG data-URI。验证脚本升级：CDP 内实测扩展页 fetch 局域网 mock 端点（FETCH_OK）|
 
 其他同日工作（旧自研阅读器 `client/src/`，已停维）：PDF 页面渲染双栏、
 原地覆盖块（坐标盒/fitOverlays/目录点线剥离/代码块跳过/粗体/居中）、

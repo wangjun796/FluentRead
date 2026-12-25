@@ -26,39 +26,47 @@ const BRAND_JS = `(() => {
   }
   window.__fluentdocShell = true;
   var BRAND = '${BRAND}';
+  var IS_OPTIONS = location.pathname.indexOf('options.html') >= 0;
   var ICON_SVG = '<svg class="fd-brand-icon" viewBox="0 0 48 48" width="26" height="26" aria-hidden="true">' +
     '<defs><linearGradient id="fdg" x1="0" y1="0" x2="1" y2="1">' +
     '<stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#4338ca"/></linearGradient></defs>' +
     '<rect x="4" y="4" width="40" height="40" rx="12" fill="url(#fdg)"/>' +
     '<path d="M15 16h18M15 24h12M15 32h18" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/></svg>';
+  var ICON_URL = 'data:image/svg+xml,' + encodeURIComponent(ICON_SVG);
   function applyBrand() {
+    // 所有扩展图标（品牌区“A中”图标、阅读器工具栏 home 按钮等）换成壳品牌图标
+    var imgs = document.querySelectorAll('img[src*="/icon/"]');
+    for (var i = 0; i < imgs.length; i++) {
+      if (imgs[i].getAttribute('src') !== ICON_URL) imgs[i].setAttribute('src', ICON_URL);
+    }
     var brand = document.querySelector('.document-brand');
     if (!brand) {
       var heads = document.querySelectorAll('[class*="brand"] strong, [class*="brand"] h1, [class*="brand"] b, header strong, header h1');
-      for (var i = 0; i < heads.length; i++) {
-        var t = (heads[i].textContent || '').trim();
-        if (t === '流畅阅读' || t === 'FluentRead' || t === 'FluentDoc') { brand = heads[i].parentElement; break; }
+      for (var j = 0; j < heads.length; j++) {
+        var ht = (heads[j].textContent || '').trim();
+        if (ht === '流畅阅读' || ht === 'FluentRead' || ht === 'FluentDoc') { brand = heads[j].parentElement; break; }
       }
     }
-    if (brand) {
-      var strong = brand.querySelector('strong') || [...brand.children].find((x) => {
-        var t = (x.textContent || '').trim();
-        return t === '流畅阅读' || t === 'FluentRead' || t === 'FluentDoc';
-      });
-      if (strong && strong.textContent !== BRAND) strong.textContent = BRAND;
-      brand.setAttribute('aria-label', BRAND + ' 文档翻译');
-      var media = brand.querySelector('img, svg, picture, [class*="logo"], [class*="icon"]');
-      if (media && !media.classList.contains('fd-brand-icon')) {
-        var holder = brand.querySelector('.fd-brand-icon-wrap');
-        if (!holder) {
-          holder = document.createElement('span');
-          holder.className = 'fd-brand-icon-wrap';
-          holder.innerHTML = ICON_SVG;
-          holder.style.cssText = 'display:inline-flex;align-items:center;margin-right:8px';
-          brand.insertBefore(holder, brand.firstChild);
-        }
-        media.style.display = 'none';
-      }
+    if (brand) brand.setAttribute('aria-label', BRAND + ' 文档翻译');
+  }
+  function applyOptionsSimplify() {
+    // 设置页只保留“翻译服务（模型配置）”：隐藏左侧导航，强制切到 services 分区
+    if (!IS_OPTIONS) return;
+    if (!document.getElementById('fd-options-style')) {
+      var style = document.createElement('style');
+      style.id = 'fd-options-style';
+      style.textContent = '.sidebar, .mobile-settings-navigation { display: none !important; }';
+      document.head.appendChild(style);
+    }
+    if (location.hash !== '#settings-services') {
+      var link = document.querySelector('a[href="#settings-services"], [data-section="settings-services"]');
+      if (link) { link.click(); } else { location.hash = '#settings-services'; }
+    }
+    // services 分区内的页签：直达“模型服务商”（自定义 OpenAI 兼容端点配置处）
+    var tabs = document.querySelectorAll('.sidebar ~ * [role="tab"], [class*="tab"] button, [class*="tab"] a, button, a');
+    for (var k = 0; k < tabs.length; k++) {
+      var tt = (tabs[k].textContent || '').trim();
+      if (tt === '模型服务商' || tt === 'Model providers' || tt === 'Model Providers') { tabs[k].click(); break; }
     }
   }
   function applyFooter() {
@@ -90,8 +98,8 @@ const BRAND_JS = `(() => {
       if (label !== '设置' && label !== 'Settings') return;
       event.preventDefault();
       event.stopPropagation();
-      var hash = label === 'Settings' ? '#settings-general' : (el.dataset && el.dataset.settingsHash) || '#settings-general';
-      window.open(chrome.runtime.getURL('options.html') + hash);
+      // 简化版设置：一律直达“翻译服务（模型配置）”分区
+      window.open(chrome.runtime.getURL('options.html') + '#settings-services');
     }, true);
   }
   function applyText() {
@@ -114,7 +122,7 @@ const BRAND_JS = `(() => {
       }
     }
   }
-  function applyAll() { applyBrand(); applyFooter(); applyText(); }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); }
   var timer = 0;
   new MutationObserver(function () {
     clearTimeout(timer);

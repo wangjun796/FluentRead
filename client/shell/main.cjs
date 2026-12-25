@@ -68,6 +68,9 @@ app.whenReady().then(() => {
     webPreferences: {
       contextIsolation: true,
       sandbox: false,
+      // Electron 不实现扩展的 host_permissions CORS 豁免：文档页直连局域网
+      // 模型端点会被同源策略拦截（点击翻译无进展的根因），本地壳关闭 webSecurity
+      webSecurity: false,
     },
   });
   win.setMenuBarVisibility(false);

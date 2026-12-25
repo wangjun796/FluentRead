@@ -1,0 +1,17 @@
+appId: com.fluentread.desktop.shell
+productName: FluentRead-Desktop
+directories:
+  output: dist
+files:
+  - main.cjs
+  - package.json
+extraResources:
+  - from: ../../.output/chrome-mv3
+    to: extension
+win:
+  target:
+    - portable
+  signAndEditExecutable: false
+portable:
+  artifactName: FluentRead-Desktop-${version}-portable.exe
+asar: true

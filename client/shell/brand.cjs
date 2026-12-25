@@ -17,7 +17,11 @@ const THEME_CSS = `
 `;
 
 const BRAND_JS = `(() => {
-  if (window.__fluentdocShell) return;
+  if (window.__fluentdocShell) {
+    // 已初始化过：仅重跑一次应用（Vue 可能晚渲染）
+    if (window.__fluentdocApply) window.__fluentdocApply();
+    return;
+  }
   window.__fluentdocShell = true;
   var BRAND = '${BRAND}';
   var ICON_SVG = '<svg class="fd-brand-icon" viewBox="0 0 48 48" width="26" height="26" aria-hidden="true">' +
@@ -84,12 +88,27 @@ const BRAND_JS = `(() => {
       window.open(chrome.runtime.getURL('options.html') + hash);
     }, true);
   }
-  function applyAll() { applyBrand(); applyFooter(); }
+  function applyText() {
+    // 兜底：把页面里所有“流畅阅读”字样（按钮/下拉项等）替换为壳品牌
+    if (document.title && document.title.indexOf('流畅阅读') >= 0) {
+      document.title = document.title.split('流畅阅读').join(BRAND);
+    }
+    if (!document.body) return;
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeValue && node.nodeValue.indexOf('流畅阅读') >= 0) {
+        node.nodeValue = node.nodeValue.split('流畅阅读').join(BRAND);
+      }
+    }
+  }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); }
   var timer = 0;
   new MutationObserver(function () {
     clearTimeout(timer);
     timer = setTimeout(applyAll, 120);
   }).observe(document.documentElement, { childList: true, subtree: true });
+  window.__fluentdocApply = applyAll;
   applyAll();
   applySettings();
 })()`;

@@ -5,19 +5,25 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { BRAND, THEME_CSS, BRAND_JS } = require('./brand.cjs');
 
-// 对任意文档/设置窗口注入品牌定制与 tabs 兜底
+// 对任意文档/设置窗口注入品牌定制与 tabs 兜底。
+// 注意：webContents 无 dom-content-loaded 事件，正确事件是 dom-ready；
+// 另加延时重试兜底（监听错过 / Vue 晚渲染），run 内注入逻辑可重复执行。
 function decorate(contents) {
   const run = () => {
+    if (contents.isDestroyed()) return;
     contents.insertCSS(THEME_CSS).catch(() => {});
     contents.executeJavaScript(BRAND_JS).catch(() => {});
   };
-  contents.on('dom-content-loaded', run);
+  contents.on('dom-ready', run);
   contents.on('did-finish-load', run);
-  contents.on('did-navigate-in-page', () => contents.executeJavaScript(BRAND_JS).catch(() => {}));
+  contents.on('did-navigate-in-page', run);
+  for (const ms of [600, 1800, 3500, 6000, 10000]) setTimeout(run, ms);
   contents.on('page-title-updated', (event) => {
     event.preventDefault();
     const browserWindow = contents.getWindow ? contents.getWindow() : null;
-    if (browserWindow) browserWindow.setTitle(`${BRAND} · 文档翻译`);
+    if (browserWindow) {
+      browserWindow.setTitle(String(event.title || '').replace('流畅阅读', BRAND) || `${BRAND} · 文档翻译`);
+    }
   });
 }
 
@@ -52,6 +58,7 @@ app.whenReady().then(() => {
     minWidth: 960,
     minHeight: 640,
     title: `${BRAND} · 文档翻译`,
+    icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -63,7 +70,7 @@ app.whenReady().then(() => {
   // 窗口标题固定为壳品牌（页面 <title> 仍写着插件名）
   win.on('page-title-updated', (event) => {
     event.preventDefault();
-    win.setTitle(`${BRAND} · 文档翻译`);
+    win.setTitle(String(event.title || '').replace('流畅阅读', BRAND) || `${BRAND} · 文档翻译`);
   });
   // 页面内 target=_blank / 外链交给系统浏览器；扩展页 window.open（设置/翻译设置）开子窗口
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -73,7 +80,10 @@ app.whenReady().then(() => {
     }
     return { action: 'allow' };
   });
-  win.webContents.on('did-create-window', (childWin) => decorate(childWin.webContents));
+  win.webContents.on('did-create-window', (childWin) => {
+    try { childWin.setIcon(path.join(__dirname, 'build', 'icon.png')); } catch { /* 忽略 */ }
+    decorate(childWin.webContents);
+  });
   decorate(win.webContents);
   boot(win).catch((error) => {
     dialog.showErrorBox('扩展加载失败', String(error?.message || error));

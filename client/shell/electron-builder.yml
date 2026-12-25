@@ -5,6 +5,7 @@ directories:
 files:
   - main.cjs
   - package.json
+  - build/icon.png
 extraResources:
   - from: ../../.output/chrome-mv3
     to: extension

@@ -155,6 +155,28 @@ app.whenReady().then(() => {
   });
   win.setMenuBarVisibility(false);
   win.on('closed', () => app.quit());
+  // 关闭拦截：插件文档页在有未保存内容时会 preventDefault beforeunload，
+  // Electron 对这种拦截是“静默取消”，表现为点 X 没反应（用户报告的“点击关闭
+  // 不能关闭”）。改为壳自己弹确认框，确认后 destroy 绕过页面守卫强制退出。
+  win.on('close', (event) => {
+    if (forceQuit) return;
+    console.log('[shell] close intercepted');
+    event.preventDefault();
+    if (process.env.TRANSLATEDOC_CLOSE_CONFIRM === 'off') { doForceQuit(); return; }
+    dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: ['退出', '取消'],
+      defaultId: 0,
+      cancelId: 1,
+      title: BRAND,
+      message: `退出 ${BRAND}？`,
+      detail: '未完成的翻译会保留，下次打开同一文档可继续。',
+      noLink: true,
+    }).then(({ response }) => {
+      console.log('[shell] close dialog response =', response);
+      if (response === 0) doForceQuit();
+    }).catch((error) => { console.log('[shell] close dialog failed:', String(error)); doForceQuit(); });
+  });
   // 窗口标题固定为壳品牌（页面 <title> 仍写着插件名）
   win.on('page-title-updated', (event) => {
     event.preventDefault();
@@ -177,6 +199,23 @@ app.whenReady().then(() => {
     dialog.showErrorBox('扩展加载失败', String(error?.message || error));
     app.quit();
   });
+  // 自测钩子：win.close() 与点击标题栏 X 走同一 'close' 事件路径（绕开不可靠的无头 X 层）
+  if (process.env.TRANSLATEDOC_TEST_CLOSE) {
+    setTimeout(() => { console.log('[shell] test close trigger'); win.close(); }, 9000);
+  }
 });
 
 app.on('window-all-closed', () => app.quit());
+
+// 强制退出通道：destroy 绕过页面 beforeunload；扩展后台可能滞留，兜底 exit
+let forceQuit = false;
+app.on('before-quit', () => { forceQuit = true; });
+function doForceQuit() {
+  if (forceQuit) return;
+  forceQuit = true;
+  try {
+    for (const w of BrowserWindow.getAllWindows()) w.destroy();
+  } catch { /* 已销毁 */ }
+  app.quit();
+  setTimeout(() => { try { app.exit(0); } catch { /* 已退出 */ } }, 2000);
+}

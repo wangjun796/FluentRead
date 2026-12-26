@@ -138,6 +138,48 @@ const BRAND_JS = `(() => {
       }
     }
   }
+  var fdBackBusy = false;
+  function fdPauseThenBack(btn) {
+    // 翻译中“返回”被插件禁用（防丢数据）：先替用户点“暂停”，待批次停止后
+    // 再触发原生返回流程（弹出“打开另一份文档?”确认框）。
+    if (fdBackBusy) return;
+    fdBackBusy = true;
+    var pause = Array.from(document.querySelectorAll('button')).find(function (b) {
+      return (b.textContent || '').trim() === '暂停' && !b.disabled;
+    });
+    if (pause) pause.click();
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (!btn.isConnected || !btn.disabled) {
+        clearInterval(timer);
+        fdBackBusy = false;
+        var proxy = document.querySelector('.fd-home-proxy');
+        if (proxy) proxy.remove();
+        if (btn.isConnected) btn.click();
+        return;
+      }
+      if (tries > 80) { clearInterval(timer); fdBackBusy = false; }
+    }, 250);
+  }
+  function applyHomeGuard() {
+    // 覆盖层代理：不篡改 Vue 维护的 disabled 属性，只在按钮禁用期间挡住点击，
+    // 转为“暂停→返回”流程；按钮可用时移除代理，走插件原生行为。
+    var btn = document.querySelector('.taskbar-home-button');
+    var proxy = document.querySelector('.fd-home-proxy');
+    if (!btn || !btn.disabled) { if (proxy) proxy.remove(); return; }
+    var rect = btn.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    if (!proxy) {
+      proxy = document.createElement('div');
+      proxy.className = 'fd-home-proxy';
+      proxy.title = '返回首页（翻译中：将先暂停）';
+      proxy.addEventListener('click', function () { fdPauseThenBack(btn); });
+      document.body.appendChild(proxy);
+    }
+    proxy.style.cssText = 'position:fixed;z-index:2147483000;cursor:pointer;border-radius:8px;' +
+      'left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px';
+  }
   function applyBatchGuard() {
     // 桌面端自动关闭“多段合并翻译”：合并批次 + 推理型模型（如 Qwen3.8）单请求
     // 常超插件 120s 默认超时，导致“翻译中断”0/N 不动；逐段小请求可在超时内完成。
@@ -158,7 +200,7 @@ const BRAND_JS = `(() => {
       if (wasDisabled) inp.disabled = true;
     }
   }
-  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); applyHomeGuard(); }
   var timer = 0;
   new MutationObserver(function () {
     clearTimeout(timer);

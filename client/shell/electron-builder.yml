@@ -1,0 +1,21 @@
+appId: com.translatedoc.desktop.shell
+productName: TranslateDoc
+directories:
+  output: dist
+files:
+  - main.cjs
+  - brand.cjs
+  - package.json
+  - build/icon.png
+extraResources:
+  - from: ../../.output/chrome-mv3
+    to: extension
+  - from: ocr-models
+    to: ocr-models
+win:
+  target:
+    - portable
+  signAndEditExecutable: false
+portable:
+  artifactName: TranslateDoc-${version}-portable.exe
+asar: true

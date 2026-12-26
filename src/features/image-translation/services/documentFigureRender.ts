@@ -209,9 +209,37 @@ function restorePaddedBox(
     return x1 > x0 && y1 > y0 ? {x0, y0, x1, y1} : undefined;
 }
 
+/** 判断文本框左侧紧邻区域是否被高饱和色块占据（图例色标特征）。 */
+function hasLegendSwatchBefore(
+    pixels: Uint8ClampedArray,
+    width: number,
+    height: number,
+    bbox: DocumentFigureOcrLine['bbox'],
+): boolean {
+    const boxH = bbox.y1 - bbox.y0;
+    const x1 = Math.max(0, Math.floor(bbox.x0 - boxH * 0.25));
+    const x0 = Math.max(0, Math.floor(bbox.x0 - boxH * 1.8));
+    const y0 = Math.max(0, Math.floor(bbox.y0));
+    const y1 = Math.min(height - 1, Math.ceil(bbox.y1));
+    if (boxH < 4 || x1 - x0 < 2) return false;
+    let saturated = 0;
+    let total = 0;
+    for (let y = y0; y <= y1; y += 1) {
+        for (let x = x0; x < x1; x += 1) {
+            const offset = (y * width + x) * 4;
+            if (pixels[offset + 3] < 128) continue;
+            total += 1;
+            const max = Math.max(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+            const min = Math.min(pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+            if (max - min >= 40 && max >= 60) saturated += 1;
+        }
+    }
+    return total > 0 && saturated / total >= 0.5;
+}
+
 /**
- * 检测两条相邻 OCR 行之间是否存在架构图方框边框（横向或纵向）或明显背景色切换（如紫色框与绿色框之间），
- * 存在时返回 true 以阻止将不同节点文字误合并为同一段。
+ * 检测两条相邻 OCR 行之间是否存在架构图方框边框（横向或纵向）、明显背景色切换（如紫色框与绿色框之间）
+ * 或两行左侧都带图例色标（并列图例条目），存在时返回 true 以阻止将不同节点/条目文字误合并为同一段。
  */
 export function hasDiagramVisualBarrier(
     pixels: Uint8ClampedArray,
@@ -248,6 +276,10 @@ export function hasDiagramVisualBarrier(
         }
         return false;
     }
+
+    // 上下相邻：两行左侧都紧邻高饱和色块说明它们是并列图例条目（各带色标），禁止跨条目合并。
+    if (hasLegendSwatchBefore(pixels, width, height, upper.bbox)
+        && hasLegendSwatchBefore(pixels, width, height, lower.bbox)) return true;
 
     // 上下相邻：检测垂直缝隙中的横向实线或虚线边框。
     const left = Math.max(0, Math.floor(Math.max(upper.bbox.x0, lower.bbox.x0)));

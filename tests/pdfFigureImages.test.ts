@@ -902,6 +902,58 @@ describe('documentFigureRender', () => {
             {text: 'Left', bbox: {x0: 15, y0: 20, x1: 48, y1: 40}},
             {text: 'Right', bbox: {x0: 62, y0: 20, x1: 100, y1: 40}},
         )).toBe(false);
+
+        // 6. 并列图例条目：两行左侧都带高饱和色标 → 屏障，阻止跨条目合段。
+        const legend = makeSolidPixels(w, h, [255, 255, 255, 255]);
+        paintRect(legend, w, {x0: 6, y0: 22, x1: 31, y1: 35}, [26, 188, 156, 255]);
+        paintRect(legend, w, {x0: 6, y0: 46, x1: 31, y1: 59}, [230, 126, 34, 255]);
+        expect(hasDiagramVisualBarrier(
+            legend,
+            w,
+            h,
+            {text: 'Tajik', bbox: {x0: 34, y0: 20, x1: 90, y1: 36}},
+            {text: 'Albanian', bbox: {x0: 34, y0: 44, x1: 90, y1: 60}},
+        )).toBe(true);
+
+        // 7. 只有上一行带色标 → 不构成图例屏障。
+        const singleSwatch = makeSolidPixels(w, h, [255, 255, 255, 255]);
+        paintRect(singleSwatch, w, {x0: 6, y0: 22, x1: 31, y1: 35}, [26, 188, 156, 255]);
+        expect(hasDiagramVisualBarrier(
+            singleSwatch,
+            w,
+            h,
+            {text: 'Tajik', bbox: {x0: 34, y0: 20, x1: 90, y1: 36}},
+            {text: 'Albanian', bbox: {x0: 34, y0: 44, x1: 90, y1: 60}},
+        )).toBe(false);
+
+        // 8. 暗色块（max<60）不算图例色标。
+        const darkSwatch = makeSolidPixels(w, h, [255, 255, 255, 255]);
+        paintRect(darkSwatch, w, {x0: 6, y0: 22, x1: 31, y1: 35}, [10, 10, 50, 255]);
+        paintRect(darkSwatch, w, {x0: 6, y0: 46, x1: 31, y1: 59}, [10, 10, 50, 255]);
+        expect(hasDiagramVisualBarrier(
+            darkSwatch,
+            w,
+            h,
+            {text: 'Tajik', bbox: {x0: 34, y0: 20, x1: 90, y1: 36}},
+            {text: 'Albanian', bbox: {x0: 34, y0: 44, x1: 90, y1: 60}},
+        )).toBe(false);
+
+        // 9. 色标窗口贴左边缘（宽度不足）与矮行（boxH<4）守卫分支。
+        const edgeWhite = makeSolidPixels(w, h, [255, 255, 255, 255]);
+        expect(hasDiagramVisualBarrier(
+            edgeWhite,
+            w,
+            h,
+            {text: 'A', bbox: {x0: 1, y0: 20, x1: 20, y1: 36}},
+            {text: 'B', bbox: {x0: 1, y0: 44, x1: 20, y1: 60}},
+        )).toBe(false);
+        expect(hasDiagramVisualBarrier(
+            edgeWhite,
+            w,
+            h,
+            {text: 'A', bbox: {x0: 34, y0: 20, x1: 90, y1: 23}},
+            {text: 'B', bbox: {x0: 34, y0: 44, x1: 90, y1: 47}},
+        )).toBe(false);
     });
 
     it('renders translated diagram figures with box expansion, border guards, sibling harmonization, and rare fonts', async () => {

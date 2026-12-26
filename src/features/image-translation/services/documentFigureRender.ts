@@ -234,7 +234,20 @@ function hasLegendSwatchBefore(
             if (max - min >= 40 && max >= 60) saturated += 1;
         }
     }
-    return total > 0 && saturated / total >= 0.5;
+    if (total === 0 || saturated / total < 0.5) return false;
+    // 色标左缘须紧邻浅色背景，区分独立色块与整片彩色节点底色（后者不应阻断标签合并）。
+    if (x0 < 2) return false;
+    let light = 0;
+    let lightTotal = 0;
+    for (let y = y0; y <= y1; y += 1) {
+        for (let x = Math.max(0, x0 - 3); x < x0; x += 1) {
+            const offset = (y * width + x) * 4;
+            if (pixels[offset + 3] < 128) continue;
+            lightTotal += 1;
+            if (pixels[offset] >= 225 && pixels[offset + 1] >= 225 && pixels[offset + 2] >= 225) light += 1;
+        }
+    }
+    return lightTotal > 0 && light / lightTotal >= 0.5;
 }
 
 /**
@@ -277,9 +290,9 @@ export function hasDiagramVisualBarrier(
         return false;
     }
 
-    // 上下相邻：两行左侧都紧邻高饱和色块说明它们是并列图例条目（各带色标），禁止跨条目合并。
+    // 上下相邻：任一行左侧紧邻图例色标（或色标标题行紧邻带色标行）说明是图例区，禁止跨条目合并。
     if (hasLegendSwatchBefore(pixels, width, height, upper.bbox)
-        && hasLegendSwatchBefore(pixels, width, height, lower.bbox)) return true;
+        || hasLegendSwatchBefore(pixels, width, height, lower.bbox)) return true;
 
     // 上下相邻：检测垂直缝隙中的横向实线或虚线边框。
     const left = Math.max(0, Math.floor(Math.max(upper.bbox.x0, lower.bbox.x0)));

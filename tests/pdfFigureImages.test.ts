@@ -915,11 +915,47 @@ describe('documentFigureRender', () => {
             {text: 'Albanian', bbox: {x0: 34, y0: 44, x1: 90, y1: 60}},
         )).toBe(true);
 
-        // 7. 只有上一行带色标 → 不构成图例屏障。
+        // 7. 只有上一行带色标（色标条目紧邻无标题注行）→ 同样构成图例屏障。
         const singleSwatch = makeSolidPixels(w, h, [255, 255, 255, 255]);
         paintRect(singleSwatch, w, {x0: 6, y0: 22, x1: 31, y1: 35}, [26, 188, 156, 255]);
         expect(hasDiagramVisualBarrier(
             singleSwatch,
+            w,
+            h,
+            {text: 'Tajik', bbox: {x0: 34, y0: 20, x1: 90, y1: 36}},
+            {text: 'Albanian', bbox: {x0: 34, y0: 44, x1: 90, y1: 60}},
+        )).toBe(true);
+
+        // 7b. 整片彩色节点底色（左侧窗口饱和但左缘无浅色背景）→ 不算色标，仍可合并。
+        const nodeBg = makeSolidPixels(w, h, [120, 40, 140, 255]);
+        expect(hasDiagramVisualBarrier(
+            nodeBg,
+            w,
+            h,
+            {text: 'Encoder', bbox: {x0: 34, y0: 20, x1: 90, y1: 36}},
+            {text: 'Stack', bbox: {x0: 34, y0: 44, x1: 90, y1: 60}},
+        )).toBe(false);
+
+        // 7c. 色标窗口贴左缘被裁切（x0<2）→ 保守放弃色标判定。
+        const clamped = makeSolidPixels(w, h, [255, 255, 255, 255]);
+        paintRect(clamped, w, {x0: 0, y0: 20, x1: 5, y1: 24}, [26, 188, 156, 255]);
+        paintRect(clamped, w, {x0: 0, y0: 28, x1: 5, y1: 32}, [230, 126, 34, 255]);
+        expect(hasDiagramVisualBarrier(
+            clamped,
+            w,
+            h,
+            {text: 'A', bbox: {x0: 6, y0: 20, x1: 90, y1: 24}},
+            {text: 'B', bbox: {x0: 6, y0: 28, x1: 90, y1: 32}},
+        )).toBe(false);
+
+        // 7d. 色标左缘采样条全透明 → 无法确认浅色背景，保守放弃色标判定。
+        const stripAlpha = makeSolidPixels(w, h, [255, 255, 255, 255]);
+        paintRect(stripAlpha, w, {x0: 6, y0: 22, x1: 31, y1: 35}, [26, 188, 156, 255]);
+        paintRect(stripAlpha, w, {x0: 6, y0: 46, x1: 31, y1: 59}, [230, 126, 34, 255]);
+        paintRect(stripAlpha, w, {x0: 2, y0: 20, x1: 5, y1: 37}, [0, 0, 0, 0]);
+        paintRect(stripAlpha, w, {x0: 2, y0: 44, x1: 5, y1: 61}, [0, 0, 0, 0]);
+        expect(hasDiagramVisualBarrier(
+            stripAlpha,
             w,
             h,
             {text: 'Tajik', bbox: {x0: 34, y0: 20, x1: 90, y1: 36}},

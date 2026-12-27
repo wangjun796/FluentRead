@@ -21,12 +21,12 @@ portable:
   artifactName: TranslateDoc-${version}-portable.exe
 # NSIS 安装版：一次安装后直接启动，跳过 portable 每次启动 ~138MB→350MB 的
 # 自解压（用户反馈启动慢的主要来源），也避免 Defender 反复扫描临时目录。
+# 注意：electron-builder 在 Linux 上打 nsis 需要 wine（写安装包元数据），
+# 本沙箱无 wine；等价快速启动方案为分发 win-unpacked 的 zip（解压后直接运行）。
+# 在 Windows 环境执行 `npx electron-builder --win nsis` 即可产出 setup.exe。
 nsis:
   artifactName: TranslateDoc-${version}-setup.exe
   oneClick: false
   allowToChangeInstallationDirectory: true
   perMachine: false
-  # Linux CI 无 wine：默认卸载逻辑会调 wine 写安装信息而失败；
-  # 改用 $LOCALAPPDATA 记录卸载数据可跳过该步骤（per-user 安装语义一致）。
-  uninstallAppDataDir: $LOCALAPPDATA\${AppId}
 asar: true

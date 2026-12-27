@@ -15,7 +15,15 @@ extraResources:
 win:
   target:
     - portable
+    - nsis
   signAndEditExecutable: false
 portable:
   artifactName: TranslateDoc-${version}-portable.exe
+# NSIS 安装版：一次安装后直接启动，跳过 portable 每次启动 ~138MB→350MB 的
+# 自解压（用户反馈启动慢的主要来源），也避免 Defender 反复扫描临时目录。
+nsis:
+  artifactName: TranslateDoc-${version}-setup.exe
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
 asar: true

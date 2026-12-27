@@ -11,6 +11,10 @@ const { BRAND, OLD_NAMES, THEME_CSS, BRAND_JS } = require('./brand.cjs');
 // 中文字符导致 `Failed to construct 'Headers'`，翻译请求根本发不出去。
 app.name = BRAND;
 
+// 启动耗时诊断（仅日志）：定位“启动慢”在哪个阶段（进程拉起→ready→扩展加载→页面完成）
+const T_BOOT = Date.now();
+const tlog = (label) => console.log(`[boot] +${Date.now() - T_BOOT}ms ${label}`);
+
 // OCR 模型内置分发：扫描版 PDF 的本地 PaddleOCR 需在线下载 3 个模型（约 31MB，
 // huggingface/hf-mirror），网络不佳时“正在识别文字 0/N 页”会永久卡住。
 // 壳把模型随包分发（resources/ocr-models），注册 fdocr:// 协议并把模型下载请求
@@ -123,12 +127,17 @@ async function boot(win) {
     app.quit();
     return;
   }
+  tlog('loadExtension start');
   // 允许扩展访问本地文件（file:// 打开 PDF 场景）
   const ext = await session.defaultSession.loadExtension(dir, { allowFileAccess: true });
+  tlog('loadExtension done');
+  win.webContents.once('dom-ready', () => tlog('document dom-ready'));
+  win.webContents.once('did-finish-load', () => tlog('document finish-load'));
   win.loadURL(`chrome-extension://${ext.id}/document.html`);
 }
 
 app.whenReady().then(() => {
+  tlog('app ready');
   protocol.handle('fdocr', serveOcrModel);
   attachOcrModelInterceptor();
   // 双保险：会话 UA 里任何非 ASCII 字符一律剔除（含旧 app.name 残留场景）
@@ -192,6 +201,9 @@ app.whenReady().then(() => {
   });
   win.webContents.on('did-create-window', (childWin) => {
     try { childWin.setIcon(path.join(__dirname, 'build', 'icon.png')); } catch { /* 忽略 */ }
+    // 子窗口（设置页等）默认会显示原生 File/Edit/View/Window 菜单栏（用户截图红框），
+    // 与主窗口保持一致：彻底隐藏。
+    try { childWin.autoHideMenuBar = true; childWin.setMenuBarVisibility(false); childWin.removeMenu(); } catch { /* 已销毁 */ }
     decorate(childWin.webContents);
   });
   decorate(win.webContents);

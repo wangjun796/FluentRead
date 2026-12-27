@@ -1311,6 +1311,7 @@ import {
   type PdfFigureImageTarget,
   type PdfFigureProgress,
   type PdfTranslatedFigureImage,
+  suppressBlocksUnderTranslatedFigure,
   asArrayBufferBytes,
   createPdfPageRecognizer,
   documentRetryBackoff,
@@ -4296,6 +4297,13 @@ function commitPdfFigureResult(document: ParsedDocument, figure: PdfTranslatedFi
   setPdfFigurePending(figure.key, false);
   setPdfFigureError(figure.key);
   pdfFigureImages.value = {...pdfFigureImages.value, [figure.key]: figure};
+  // 重绘译文图已烧入图内文字：把落在其覆盖范围内的混合 OCR 块标记为保留，
+  // 否则阅读器/导出会在译文图之上再画一份（双重绘制）。
+  const binary = document.binary;
+  if (binary?.kind === 'pdf') {
+    const page = binary.pages.find(item => item.pageNumber === figure.pageNumber);
+    if (page) suppressBlocksUnderTranslatedFigure(page, figure);
+  }
   if (!taskFingerprint.value) taskFingerprint.value = currentFingerprint.value;
   editRevision.value += 1;
 }

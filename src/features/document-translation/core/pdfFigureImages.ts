@@ -51,6 +51,29 @@ export interface PdfFigureOcrBox {
     quarterTurn?: 1 | -1;
 }
 
+/**
+ * 混合页 OCR 会把光栅插图内的文字（含竖排 Y 轴标题整列）追加为普通文档块；
+ * 插图重绘成功后这些文字已烧入译文图，若不标记 preserveSource，
+ * 阅读器与导出会在重绘图之上再画一份译文（双重绘制，如大号“字符”压图）。
+ * 返回被标记的块数；面积重叠阈值 0.8 避免误伤压住图缘的正文段落。
+ */
+export function suppressBlocksUnderTranslatedFigure(page: PdfDocumentPage, figure: PdfTranslatedFigureImage): number {
+    if (figure.unchanged || !figure.bytes.length) return 0;
+    const rect = figure.rect;
+    if (!(rect.width > 0) || !(rect.height > 0)) return 0;
+    let marked = 0;
+    for (const block of page.blocks) {
+        if (block.preserveSource || block.kind === 'figure-label' || block.kind === 'figure-text' || block.kind === 'table') continue;
+        if (!(block.width > 0) || !(block.height > 0)) continue;
+        const ix = Math.max(0, Math.min(block.x + block.width, rect.x + rect.width) - Math.max(block.x, rect.x));
+        const iy = Math.max(0, Math.min(block.y + block.height, rect.y + rect.height) - Math.max(block.y, rect.y));
+        if (ix * iy / (block.width * block.height) < 0.8) continue;
+        block.preserveSource = true;
+        marked += 1;
+    }
+    return marked;
+}
+
 export interface PdfFigureGroupedBox {
     text: string;
     bbox: {x0: number; y0: number; x1: number; y1: number};

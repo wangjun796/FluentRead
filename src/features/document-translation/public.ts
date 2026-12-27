@@ -93,6 +93,7 @@ export {
     isTranslatableDiagramImageText,
     pdfFigureImageKey,
     prioritizePdfFigureTargets,
+    suppressBlocksUnderTranslatedFigure,
     type PdfFigureGroupedBox,
     type PdfFigureImageTarget,
     type PdfFigureOcrBox,

@@ -10,6 +10,7 @@ import {
     isTranslatableDiagramImageText,
     pdfFigureImageKey,
     prioritizePdfFigureTargets,
+    suppressBlocksUnderTranslatedFigure,
     type PdfTranslatedFigureImage,
 } from '@/src/features/document-translation/core/pdfFigureImages';
 import {extractVerticalFigureLabels} from '@/src/features/document-translation/core/pdfFigureText';
@@ -1474,6 +1475,34 @@ describe('pdfFigureText vertical axis label recall (expanded margin & hybrid fig
 
         // Figure with neither vector nor raster graphics yields []
         expect(extractVerticalFigureLabels(items, styles, viewport, [emptyFig], graphics)).toEqual([]);
+    });
+
+    it('marks hybrid OCR blocks covered by a translated redraw image as preserveSource', () => {
+        const block = (x: number, y: number, width: number, height: number, kind: string, preserveSource = false) => ({
+            segmentIndex: 0, kind, x, y, width, height, fontSize: 9, lineCount: 1, textAngle: 0, preserveSource,
+        });
+        const page = {
+            pageNumber: 4, width: 612, height: 792,
+            blocks: [
+                block(320, 166, 31, 96, 'heading'),                       // vertical axis-title column fully inside figure rect
+                block(300, 280, 260, 14, 'caption'),                      // caption below figure rect (0% overlap)
+                block(60, 100, 240, 90, 'text'),                          // body block with <80% overlap
+                block(330, 120, 40, 20, 'figure-label'),                  // already protected kinds untouched
+            ],
+        } as any;
+        const figure = {
+            key: 'k', pageNumber: 4, regionId: 'figure-3',
+            rect: {x: 318, y: 109, width: 242, height: 167},
+            bytes: new Uint8Array([1, 2, 3]), format: 'png', width: 100, height: 80, lines: [],
+        } as any;
+        const marked = suppressBlocksUnderTranslatedFigure(page, figure);
+        expect(marked).toBe(1);
+        expect(page.blocks[0].preserveSource).toBe(true);
+        expect(page.blocks[1].preserveSource).toBe(false);
+        expect(page.blocks[2].preserveSource).toBe(false);
+        expect(page.blocks[3].preserveSource).toBe(false);
+        // unchanged figures (no redraw) must not suppress anything
+        expect(suppressBlocksUnderTranslatedFigure(page, {...figure, unchanged: true})).toBe(0);
     });
 });
 

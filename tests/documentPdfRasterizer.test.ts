@@ -724,4 +724,66 @@ describe('PDF searchable raster metadata', () => {
         expect(nudgedPatch.format).toBe('png');
         expect(nudgedPatch.textItems[0].y).toBeGreaterThan(0);
     });
+
+    it('renders leading superscript markers raised and shrinks CJK figure text below the latin start size', async () => {
+        const draws: Array<{text: string; font: string; y: number}> = [];
+        const origCreate = globalThis.document.createElement;
+        vi.stubGlobal('document', {createElement: () => {
+            const c = origCreate('canvas') as any;
+            const ctx = c.getContext();
+            ctx.fillText.mockImplementation((text: string, _x: number, y: number) => {
+                draws.push({text, font: String(ctx.font), y});
+            });
+            return c;
+        }});
+        const sup = await rasterizePdfBlockPatch({
+            text: '¹拉合尔管理大学',
+            width: 140,
+            height: 22,
+            fontSize: 12,
+            lineHeight: 14,
+            fontWeight: 400,
+            fontFamily: 'sans-serif',
+            textAlign: 'left',
+            blockKind: 'text',
+            foreground: [0, 0, 0],
+        });
+        expect(sup.textItems[0].text).toBe('¹拉合尔管理大学');
+        const supDraw = draws.find(d => d.text === '¹');
+        const restDraw = draws.find(d => d.text === '拉合尔管理大学');
+        expect(supDraw).toBeDefined();
+        expect(restDraw).toBeDefined();
+        // 上标以更小字号绘制，且基线抬高（y 小于正文行）。
+        expect(Number(/(\d+(?:\.\d+)?)px/.exec(supDraw!.font)![1]))
+            .toBeLessThan(Number(/(\d+(?:\.\d+)?)px/.exec(restDraw!.font)![1]));
+        expect(supDraw!.y).toBeLessThan(restDraw!.y);
+
+        const latin = await rasterizePdfBlockPatch({
+            text: 'Perplexity',
+            width: 140,
+            height: 22,
+            fontSize: 12,
+            lineHeight: 14,
+            fontWeight: 400,
+            fontFamily: 'sans-serif',
+            textAlign: 'left',
+            blockKind: 'figure-text',
+            foreground: [0, 0, 0],
+        });
+        const cjk = await rasterizePdfBlockPatch({
+            text: '困惑度',
+            width: 140,
+            height: 22,
+            fontSize: 12,
+            lineHeight: 14,
+            fontWeight: 400,
+            fontFamily: 'sans-serif',
+            textAlign: 'left',
+            blockKind: 'figure-text',
+            foreground: [0, 0, 0],
+        });
+        // 同盒子同字号下，含 CJK 的图内标注起始字号更小（×0.9），拉丁原文不受影响。
+        expect(latin.textItems[0].fontSize).toBeCloseTo(12, 0);
+        expect(cjk.textItems[0].fontSize).toBeLessThan(latin.textItems[0].fontSize);
+    });
 });

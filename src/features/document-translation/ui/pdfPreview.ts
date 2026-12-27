@@ -40,6 +40,9 @@ import type {PdfTranslatedFigureImage} from '../core/pdfFigureImages';
 
 export type {PdfPageRasterizer, PdfRasterPageInput};
 
+/** 中日韩字形检测：译文含 CJK 时对图内/竖排块启用起始缩字（同字号下汉字墨面比拉丁更高更宽）。 */
+const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
 export interface PdfPagePreview {
     original: Uint8Array;
     translated?: Uint8Array;
@@ -442,10 +445,15 @@ function* paintPdfTranslationSteps(
             const maxWidth = Math.max(1, boxWidth * 0.985);
             const minBase = painted.block.kind === 'figure-text' ? 3.2 : painted.block.kind === 'table' || painted.block.fontSize <= 8.5 ? 3.8 : 5;
             const minRatio = painted.block.kind === 'figure-text' ? 0.55 : 0.45;
+            // 借鉴 PDFMathTranslate 的 CJK 适配：同字号下汉字墨面比拉丁文更高更宽、视觉更重，
+            // 拉丁原文译成中文后若沿用原字号，竖排轴标题/图内标注会显得过大并挤压刻度与图例。
+            // 对含汉字的竖排块起始字号 ×0.85、图内标注块 ×0.9（行距同步缩放，比例不变），
+            // 正文段落不缩放以保持既有版面；放不下时仍走 fitPdfBlockText 的逐级收缩。
+            const cjkStart = CJK_SCRIPT_RE.test(painted.translation) ? (vertical ? 0.85 : painted.block.kind === 'figure-text' ? 0.9 : 1) : 1;
             const fitting = () => fitPdfBlockText({
                 text: painted.translation, width: maxWidth, height: boxHeight,
-                fontSize: painted.block.fontSize * scale,
-                lineHeight: (painted.block.lineCount <= 1 ? painted.block.fontSize : painted.block.lineHeight) * scale,
+                fontSize: painted.block.fontSize * scale * cjkStart,
+                lineHeight: (painted.block.lineCount <= 1 ? painted.block.fontSize : painted.block.lineHeight) * scale * cjkStart,
                 minFontSize: Math.max(minBase * scale, painted.block.fontSize * scale * minRatio),
                 weight: painted.block.fontWeight,
                 minScaleX: 0.84,
@@ -552,9 +560,9 @@ function* paintPdfTranslationSteps(
                     let textY = y + topNudge;
                     lines.forEach((line) => {
                         const drawMax = fitScaleX < 1 ? Math.min(maxWidth, context.measureText(line).width * fitScaleX) : maxWidth;
-                        context.fillText(line, textX, textY, drawMax);
+                        const measured = drawPdfSuperscriptLine(context, line, textX, textY, drawMax, block.textAlign, fontSize, block.fontWeight, family);
                         if (line.trim()) {
-                            const measuredWidth = Math.min(context.measureText(line).width, drawMax);
+                            const measuredWidth = Math.min(measured, drawMax);
                             const left = block.textAlign === 'center' ? textX - measuredWidth / 2 : block.textAlign === 'right' ? textX - measuredWidth : textX;
                             textItems.push({segmentIndex: block.segmentIndex, text: line, x: left / scaleX, y: textY / scaleY,
                                 width: measuredWidth / scaleX, fontSize: fontSize / Math.min(scaleX, scaleY), ...(direction ? {direction} : {})});
@@ -569,8 +577,39 @@ function* paintPdfTranslationSteps(
     return {canvas, overflowNotes, textItems};
 }
 
-/** 同步预览端口；下载端口分批推进相同绘制步骤，允许处理输入与取消。 */
-export function paintPdfTranslation(sourceCanvas: HTMLCanvasElement, input: PdfRasterPageInput): HTMLCanvasElement {
+const SUPERSCRIPT_PREFIX_RE = /^([¹²³⁴⁵⁶⁷⁸⁹⁰]+)([\s\S]+)$/u;
+
+/**
+ * 借鉴 PDFMathTranslate 的上标处理：机构注释行（如「¹拉合尔管理大学」）开头的 Unicode
+ * 上标数字按 0.6× 字号抬高 0.34× 字号绘制，正文按原字号续排，避免全尺寸上标撑宽
+ * 居中行并顶到上一行；无上标前缀时与原绘制完全等价。返回整行实测宽度（供 textItems 记录）。
+ */
+function drawPdfSuperscriptLine(context: CanvasRenderingContext2D, line: string, x: number, y: number, maxWidth: number,
+    align: CanvasTextAlign, fontSize: number, weight: string, family: string): number {
+    const match = SUPERSCRIPT_PREFIX_RE.exec(line);
+    const rest = match?.[2];
+    if (!match || !rest?.trim()) {
+        context.fillText(line, x, y, maxWidth);
+        return context.measureText(line).width;
+    }
+    const sup = match[1];
+    const supSize = Math.max(4, fontSize * 0.6);
+    context.font = `${weight} ${supSize}px ${family}`;
+    const supWidth = context.measureText(sup).width;
+    context.font = `${weight} ${fontSize}px ${family}`;
+    const total = supWidth + context.measureText(rest).width;
+    const left = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+    const prevAlign = context.textAlign;
+    context.textAlign = 'left';
+    context.font = `${weight} ${supSize}px ${family}`;
+    context.fillText(sup, left, y - fontSize * 0.34, maxWidth);
+    context.font = `${weight} ${fontSize}px ${family}`;
+    context.fillText(rest, left + supWidth, y, maxWidth);
+    context.textAlign = prevAlign;
+    return total;
+}
+
+/** 同步预览端口；下载端口分批推进相同绘制步骤，允许处理输入与取消。 */export function paintPdfTranslation(sourceCanvas: HTMLCanvasElement, input: PdfRasterPageInput): HTMLCanvasElement {
     const steps = paintPdfTranslationSteps(sourceCanvas, input);
     let step = steps.next();
     while (!step.done) step = steps.next();
@@ -787,12 +826,14 @@ export const rasterizePdfBlockPatch: PdfBlockRasterizer = async (input) => {
         const maxWidth = Math.max(1, boxWidth * 0.985);
         const minBase = input.blockKind === 'figure-text' ? 3.2 : input.blockKind === 'table' || input.fontSize <= 8.5 ? 3.8 : 5;
         const minRatio = input.blockKind === 'figure-text' ? 0.55 : 0.45;
+        // 与整页覆盖路径一致的 CJK 起始缩字策略（竖排 ×0.85、图内标注 ×0.9）。
+        const cjkStart = CJK_SCRIPT_RE.test(input.text) ? (vertical ? 0.85 : input.blockKind === 'figure-text' ? 0.9 : 1) : 1;
         const fit = fitPdfBlockText({
             text: input.text,
             width: maxWidth,
             height: boxHeight,
-            fontSize: input.fontSize * scale,
-            lineHeight: input.lineHeight * scale,
+            fontSize: input.fontSize * scale * cjkStart,
+            lineHeight: input.lineHeight * scale * cjkStart,
             minFontSize: Math.max(minBase * scale, input.fontSize * scale * minRatio),
             weight: input.fontWeight,
             minScaleX: 0.84,
@@ -857,9 +898,9 @@ export const rasterizePdfBlockPatch: PdfBlockRasterizer = async (input) => {
             let textY = topNudge;
             for (const line of lines) {
                 const drawMax = fitScaleX < 1 ? Math.min(maxWidth, context.measureText(line).width * fitScaleX) : maxWidth;
-                context.fillText(line, textX, textY, drawMax);
+                const measured = drawPdfSuperscriptLine(context, line, textX, textY, drawMax, input.textAlign, fit.fontSize, input.fontWeight, family);
                 if (line.trim()) {
-                    const measuredWidth = Math.min(context.measureText(line).width, drawMax);
+                    const measuredWidth = Math.min(measured, drawMax);
                     const left = input.textAlign === 'center' ? textX - measuredWidth / 2 : input.textAlign === 'right' ? textX - measuredWidth : textX;
                     textItems.push({
                         segmentIndex: -1,

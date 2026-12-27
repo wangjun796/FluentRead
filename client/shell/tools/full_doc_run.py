@@ -66,7 +66,7 @@ def wait_api(dc, max_wait=6 * 3600):
             ["curl", "-s", "-m", "25", "-X", "POST",
              "-H", "Content-Type: application/json",
              "-H", f"Authorization: Bearer {vf.API_KEY}",
-             "-d", '{"model":"Qwen/Qwen3.8-27B","messages":[{"role":"user","content":"hi"}],"max_tokens":10}',
+             "-d", '{"model":"deepseek-ai/DeepSeek-V4.1-Flash","messages":[{"role":"user","content":"hi"}],"max_tokens":10}',
              vf.ENDPOINT], capture_output=True, text=True)
         try:
             if json.loads(r.stdout).get("choices"):

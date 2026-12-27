@@ -9,8 +9,8 @@ import websocket
 
 CDP_HTTP = "http://127.0.0.1:9241"
 ENDPOINT = "https://api.siliconflow.cn/v1/chat/completions"
-API_KEY = "pk-qoxjxyyenzjbvsawxyvtmtshzzkcsanfwwvyrtxudadbacnf"
-MODEL = "Qwen/Qwen3.8-27B"
+API_KEY = "pk-veynwtbvkflekjxwjkxjckfpplauqosmrrstzadqkrfglhwv"
+MODEL = "deepseek-ai/DeepSeek-V4.1-Flash"
 PROVIDER_NAME = "SiliconFlow"
 PDF_PATH = sys.argv[1] if len(sys.argv) > 1 else "/tmp/test-en.pdf"
 

@@ -1,0 +1,1 @@
+[{"action":{"requestHeaders":[{"header":"Origin","operation":"remove"}],"type":"modifyHeaders"},"condition":{"initiatorDomains":["djnlaiohfaaifbibleebjggkghlmcpcj"],"regexFilter":"^https?://index-translate\\.bilibili\\.com(?::[0-9]+)?/","resourceTypes":["xmlhttprequest"]},"id":2763000,"priority":2}]

@@ -20,6 +20,14 @@ const THEME_CSS = `
 img[src*="/icon/"] { display: none !important; }
 /* 去掉“加入学习材料/更新学习位置”按钮（用户要求） */
 .material-save-button { display: none !important; }
+/* 桌面简化版（用户要求去掉截图红框控件）：阅读/校订切换、原版排版、批注、智能高亮、翻译设置、听读同步、源语言与术语库 */
+.reader-toolbar .reader-tabs,
+.pdf-presentation-control,
+.pdf-annotations,
+.pdf-information-highlight,
+.toolbar-settings-toggle,
+.read-along-trigger,
+.document-settings-button { display: none !important; }
 `;
 
 const BRAND_JS = `(() => {
@@ -66,7 +74,7 @@ const BRAND_JS = `(() => {
     if (brand) brand.setAttribute('aria-label', BRAND + ' 文档翻译');
   }
   function applyOptionsSimplify() {
-    // 设置页只保留“翻译服务（模型配置）”：隐藏左侧导航，强制切到 services 分区
+    // 设置页只保留“自定义模型服务商”配置：隐藏左侧导航与其它服务分组
     if (!IS_OPTIONS) return;
     if (!document.getElementById('fd-options-style')) {
       var style = document.createElement('style');
@@ -78,11 +86,42 @@ const BRAND_JS = `(() => {
       var link = document.querySelector('a[href="#settings-services"], [data-section="settings-services"]');
       if (link) { link.click(); } else { location.hash = '#settings-services'; }
     }
-    // services 分区内的页签：直达“模型服务商”（自定义 OpenAI 兼容端点配置处）
-    var tabs = document.querySelectorAll('.sidebar ~ * [role="tab"], [class*="tab"] button, [class*="tab"] a, button, a');
-    for (var k = 0; k < tabs.length; k++) {
-      var tt = (tabs[k].textContent || '').trim();
-      if (tt === '模型服务商' || tt === 'Model providers' || tt === 'Model Providers') { tabs[k].click(); break; }
+    // 服务分区顶部页签（机器翻译/云服务厂商/模型服务商/聚合平台与接口/自定义服务）：
+    // 只留“自定义服务”，并自动进入。
+    var CUSTOM = '自定义服务';
+    var sub = document.querySelector('.settings-subnavigation, .service-group-navigation');
+    if (sub) {
+      var btns = sub.querySelectorAll('button');
+      for (var k = 0; k < btns.length; k++) {
+        var tt = (btns[k].textContent || '').trim();
+        if (tt.indexOf(CUSTOM) === 0) {
+          btns[k].style.setProperty('display', '', 'important');
+          if (!btns[k].__fdCustomClicked && tt === CUSTOM) { btns[k].__fdCustomClicked = true; btns[k].click(); }
+        } else {
+          btns[k].style.setProperty('display', 'none', 'important');
+        }
+      }
+    }
+    // 左侧服务目录：隐藏搜索框与“自定义服务”以外的分组（内置服务商不展示）。
+    var search = document.querySelector('.catalog-search');
+    if (search) search.style.setProperty('display', 'none', 'important');
+    var groups = document.querySelectorAll('.service-groups > *');
+    for (var g = 0; g < groups.length; g++) {
+      var gt = (groups[g].textContent || '').trim();
+      groups[g].style.setProperty('display', gt.indexOf(CUSTOM) === 0 ? '' : 'none', 'important');
+    }
+    // 自动选中第一个自定义服务，右侧直接呈现其模型/接口配置。
+    // 注意：library-select 的 closest('[class*="group"]') 会命中公共容器
+    // .service-groups，必须按 .service-groups 的直接子节点（分组）文本判定。
+    var gwrap = document.querySelector('.service-groups');
+    if (gwrap) {
+      var kids = gwrap.children;
+      for (var g2 = 0; g2 < kids.length; g2++) {
+        if ((kids[g2].textContent || '').trim().indexOf(CUSTOM) !== 0) continue;
+        var pick = kids[g2].querySelector('.library-select');
+        if (pick && !pick.__fdAutoPicked) { pick.__fdAutoPicked = true; pick.click(); }
+        break;
+      }
     }
   }
   function applyFooter() {

@@ -95,6 +95,19 @@ describe('illustrated text inside a page-sized PDF form', () => {
         expect(result.preservedRegions.some(region => region.kind === 'figure' && region.height === 350)).toBe(true);
     });
 
+    it('keeps letter-numbered appendix section headings above a figure translatable instead of absorbing them into it', () => {
+        const graphics = [...wrapper, {kind: 'image' as const, x: 100, y: 200, width: 300, height: 150}];
+        const result = analyze([
+            atom('A.2 Analysing the Impact of Word Count', 100, 190, 150),
+            atom('WER by Word Count Range', 160, 214, 120, 8),
+            atom('Body text continues here below the figure area for calibration.', 100, 420, 320),
+        ], graphics);
+        const figure = result.preservedRegions.find(region => region.kind === 'figure');
+        expect(figure?.y).toBe(200);
+        const heading = result.blocks.find(block => block.source.includes('A.2 Analysing'));
+        expect(heading).toMatchObject({kind: expect.stringMatching(/heading|text/), preserveSource: false});
+    });
+
     it('keeps a panel list marker while separating a row of map labels from its caption', () => {
         const graphics = [...wrapper,
             {kind: 'path' as const, x: 60, y: 101, width: 130, height: 49},

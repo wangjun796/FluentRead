@@ -26,4 +26,7 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   perMachine: false
+  # Linux CI 无 wine：默认卸载逻辑会调 wine 写安装信息而失败；
+  # 改用 $LOCALAPPDATA 记录卸载数据可跳过该步骤（per-user 安装语义一致）。
+  uninstallAppDataDir: $LOCALAPPDATA\${AppId}
 asar: true

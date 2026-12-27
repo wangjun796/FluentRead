@@ -203,7 +203,7 @@ app.whenReady().then(() => {
     try { childWin.setIcon(path.join(__dirname, 'build', 'icon.png')); } catch { /* 忽略 */ }
     // 子窗口（设置页等）默认会显示原生 File/Edit/View/Window 菜单栏（用户截图红框），
     // 与主窗口保持一致：彻底隐藏。
-    try { childWin.autoHideMenuBar = true; childWin.setMenuBarVisibility(false); childWin.removeMenu(); } catch { /* 已销毁 */ }
+    try { childWin.setAutoHideMenuBar(true); childWin.setMenuBarVisibility(false); childWin.removeMenu(); } catch { /* 已销毁 */ }
     decorate(childWin.webContents);
   });
   decorate(win.webContents);

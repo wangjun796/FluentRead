@@ -1,6 +1,5 @@
-2026/12/27-13:05:36.654 3c7b Recovering log #4
-2026/12/27-13:05:36.674 3c7b Level-0 table #7: started
-2026/12/27-13:05:36.689 3c7b Level-0 table #7: 778008 bytes OK
-2026/12/27-13:05:36.695 3c7b Delete type=0 #4
-2026/12/27-13:05:36.695 3c7b Delete type=3 #2
-2026/12/27-13:06:24.413 3c7b Moved #7 to level-1 778008 bytes OK: files[ 0 1 1 0 0 0 0 ]
+2026/12/27-15:49:34.816 156c Recovering log #14
+2026/12/27-15:49:34.816 156c Level-0 table #16: started
+2026/12/27-15:49:34.817 156c Level-0 table #16: 627 bytes OK
+2026/12/27-15:49:34.821 156c Delete type=3 #12
+2026/12/27-15:49:34.821 156c Delete type=0 #14

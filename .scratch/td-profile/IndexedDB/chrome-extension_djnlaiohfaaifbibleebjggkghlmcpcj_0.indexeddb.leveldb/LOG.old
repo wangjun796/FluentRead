@@ -1,5 +1,5 @@
-2026/12/27-12:05:58.111 263a Creating DB /workspace/.scratch/td-profile/IndexedDB/chrome-extension_djnlaiohfaaifbibleebjggkghlmcpcj_0.indexeddb.leveldb since it was missing.
-2026/12/27-12:05:58.118 263a Delete type=3 #1
-2026/12/27-12:12:07.707 264c Level-0 table #5: started
-2026/12/27-12:12:07.751 264c Level-0 table #5: 1896540 bytes OK
-2026/12/27-12:12:07.754 264c Delete type=0 #3
+2026/12/27-15:48:08.627 1483 Recovering log #10
+2026/12/27-15:48:08.627 1483 Level-0 table #13: started
+2026/12/27-15:48:08.629 1483 Level-0 table #13: 1132 bytes OK
+2026/12/27-15:48:08.633 1483 Delete type=3 #9
+2026/12/27-15:48:08.633 1483 Delete type=0 #10

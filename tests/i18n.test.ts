@@ -1046,7 +1046,8 @@ describe('界面 i18n 契约', () => {
       uiLanguage: 'en-US',
     }, new Config());
     expect(imported.uiLanguage).toBe('en-US');
-    expect(imported.token).toEqual({});
+    // 新装默认自带内置自定义服务的预置 Key；导入本身不额外触碰凭据边界。
+    expect(imported.token).toEqual({'custom:default-qwen': 'dummy'});
     expect(toRestorableConfig({uiLanguageSetupCompleted: true})).not.toHaveProperty('uiLanguageSetupCompleted');
   });
 });

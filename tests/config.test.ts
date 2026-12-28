@@ -3981,7 +3981,7 @@ describe('配置 store 默认字段快照复用', () => {
             const shared = fixture.directConstructions[0];
             expect(fixture.store.config).toBe(shared);
             expect(shared).toBeInstanceOf(fixture.actualModel.Config);
-            expect(shared.token).toEqual({});
+            expect(shared.token).toEqual({'custom:default-qwen': 'dummy'});
             expect(shared.secret).toEqual({});
             fixture.release();
             await fixture.store.configReady;

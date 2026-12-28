@@ -261,6 +261,8 @@ describe('configuration transfer helpers', () => {
       documentCustomModel: {openai: 'document-custom-model-sentinel'},
       videoTranslationEnabled: true,
       videoService: 'openai',
+      // 显式清空内置默认自定义服务，验证 token 只由导入文件表达。
+      customOpenAIProviders: [],
       token: {openai: 'schema-token-sentinel'},
       requireApiKey: {openai: true},
       appid: 'schema-appid-sentinel',

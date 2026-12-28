@@ -280,7 +280,78 @@ const BRAND_JS = `(() => {
       li.style.setProperty('display', hidden ? 'none' : '', 'important');
     }
   }
-  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); applyHomeGuard(); applyServiceGuard(); }
+  // ===== 默认自定义服务播种（离线局域网模型，用户指定）=====
+  // 主进程启动时开一个隐藏 options 窗口，由这里走插件自己的
+  // “＋自定义服务”对话框（data-testid 稳定）填入配置并设为默认。
+  // 幂等：目录里已有同名服务即跳过；用户删除后下次启动会再补回。
+  var SEED_PROVIDER = {
+    name: '局域网 Qwen4-35B',
+    endpoint: 'http://192.9.100.141:30113/v1',
+    apiKey: 'dummy',
+    model: 'qwen4-35b-4npu',
+  };
+  function fdSeedFill(testid, value) {
+    var el = document.querySelector('[data-testid="' + testid + '"]');
+    if (!el) return false;
+    var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+  function fdSeedFinish(state) {
+    window.__fdSeedState = state;
+    if (window.__fdSeedTimer) { clearInterval(window.__fdSeedTimer); window.__fdSeedTimer = 0; }
+  }
+  function applyProviderSeed() {
+    if (!IS_OPTIONS) return;
+    if (window.__fdSeedState === 'done' || window.__fdSeedState === 'skip' || window.__fdSeedState === 'error') return;
+    if (!window.__fdSeedTimer) {
+      window.__fdSeedState = 'pending';
+      window.__fdSeedStep = 0;
+      window.__fdSeedT0 = Date.now();
+      window.__fdSeedTimer = setInterval(applyProviderSeed, 700);
+      return;
+    }
+    if (Date.now() - window.__fdSeedT0 > 120000) { fdSeedFinish('error'); return; }
+    var bodyText = document.body ? document.body.innerText : '';
+    var step = window.__fdSeedStep;
+    if (step === 0) {
+      if (bodyText.indexOf(SEED_PROVIDER.name) >= 0) { fdSeedFinish('skip'); return; }
+      var add = document.querySelector('[data-testid="custom-service-add"]');
+      if (add) { add.click(); window.__fdSeedStep = 1; }
+      return;
+    }
+    if (step === 1) {
+      if (!document.querySelector('[data-testid="custom-service-dialog"]')) return;
+      var typeBtn = document.querySelector('[data-testid="custom-service-type-interface"]');
+      if (typeBtn) typeBtn.click();
+      window.__fdSeedStep = 2;
+      return;
+    }
+    if (step === 2) {
+      var ok = fdSeedFill('custom-service-name', SEED_PROVIDER.name)
+        && fdSeedFill('custom-service-endpoint', SEED_PROVIDER.endpoint)
+        && fdSeedFill('custom-service-api-key', SEED_PROVIDER.apiKey)
+        && fdSeedFill('custom-service-model', SEED_PROVIDER.model);
+      if (ok) window.__fdSeedStep = 3;
+      return;
+    }
+    if (step === 3) {
+      var save = document.querySelector('[data-testid="custom-service-save"]');
+      if (save) { save.click(); window.__fdSeedStep = 4; }
+      return;
+    }
+    if (step === 4) {
+      if (document.querySelector('[data-testid="custom-service-dialog"]')) return;
+      if (bodyText.indexOf(SEED_PROVIDER.name) < 0) return;
+      // 设为全局默认服务：文档页“跟随默认”即指向局域网模型
+      var def = document.querySelector('[data-set-default-service-button]');
+      if (def) def.click();
+      fdSeedFinish('done');
+    }
+  }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); applyHomeGuard(); applyServiceGuard(); applyProviderSeed(); }
   var timer = 0;
   new MutationObserver(function () {
     clearTimeout(timer);

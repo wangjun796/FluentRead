@@ -19,6 +19,8 @@ import {
 } from '../compositeTranslation';
 import {
     CUSTOM_OPENAI_RESERVED_MODEL_ID,
+    DEFAULT_CUSTOM_OPENAI_API_KEY,
+    DEFAULT_CUSTOM_OPENAI_PROVIDER_ID,
     getCustomOpenAIProvider,
     isConfiguredCustomOpenAIProvider,
     isCustomOpenAIProviderId,
@@ -259,6 +261,13 @@ export function normalizeCustomOpenAIProviderState(normalized: Config, source: P
             savedDocumentCustomModel,
         ]);
     });
+
+    // 默认自定义服务必须携带占位密钥：全新安装的凭据水合会用空凭据覆盖构造器默认值，
+    // 而 OpenAI-compatible 请求要求非空 Authorization，因此只要档案存在且缺密钥就在归一化时补回。
+    if (providers.some((provider) => provider.id === DEFAULT_CUSTOM_OPENAI_PROVIDER_ID)
+        && !normalized.apiKeys[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID]?.some((key) => Boolean(key?.trim()))) {
+        setOwnProperty(normalized.apiKeys, DEFAULT_CUSTOM_OPENAI_PROVIDER_ID, [DEFAULT_CUSTOM_OPENAI_API_KEY]);
+    }
 
     const validRequirementKeys = new Set<string>();
     for (const provider of providers) {

@@ -27,7 +27,13 @@ import {
     type WholePageTranslateFallback,
 } from '../wholePageTranslate';
 import type {CompositeTranslationProvider} from '../compositeTranslation';
-import {LEGACY_CUSTOM_OPENAI_PROVIDER_ID, type CustomOpenAIProvider} from '../customOpenAI';
+import {
+    DEFAULT_CUSTOM_OPENAI_API_KEY,
+    DEFAULT_CUSTOM_OPENAI_PROVIDER,
+    DEFAULT_CUSTOM_OPENAI_PROVIDER_ID,
+    LEGACY_CUSTOM_OPENAI_PROVIDER_ID,
+    type CustomOpenAIProvider,
+} from '../customOpenAI';
 import type {CustomScriptProvider} from '../customScriptProvider';
 import {DEFAULT_DEEPL_API_PLAN, type DeepLApiPlan} from '../deepl';
 import {defaultDictionaryWorkspace, type DictionaryWorkspace} from '../dictionaryWorkspace';
@@ -492,7 +498,7 @@ export class Config {
         this.display = defaultOption.display;
         this.hotkey = defaultOption.hotkey;
         this.hoverShortcutBeforeDisable = defaultOption.hotkey;
-        this.service = defaultOption.service;
+        this.service = DEFAULT_CUSTOM_OPENAI_PROVIDER_ID;
         this.disabledTranslationServices = [...DEFAULT_DISABLED_AI_PLATFORM_SERVICES];
         this.aiPlatformDefaultRemovalMigrated = true;
         this.hoverTranslationService = '';
@@ -540,8 +546,8 @@ export class Config {
         this.videoSubtitleOffsetMs = 0;
         this.videoSubtitleAppearance = normalizeVideoSubtitleAppearance(DEFAULT_VIDEO_SUBTITLE_APPEARANCE);
         this.videoSentenceLearningAppearance = normalizeVideoSentenceLearningAppearance(DEFAULT_VIDEO_SENTENCE_LEARNING_APPEARANCE);
-        this.token = {};
-        this.apiKeys = {};
+        this.token = {[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID]: DEFAULT_CUSTOM_OPENAI_API_KEY};
+        this.apiKeys = {[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID]: [DEFAULT_CUSTOM_OPENAI_API_KEY]};
         this.apiKeyRotationEnabled = {};
         this.secret = {};
         this.serviceRegion = {};
@@ -560,7 +566,7 @@ export class Config {
         this.customModels = {};
         this.modelThinking = {};
         this.smartRouting = normalizeSmartRoutingPreferences(DEFAULT_SMART_ROUTING_PREFERENCES);
-        this.customOpenAIProviders = [];
+        this.customOpenAIProviders = [{...DEFAULT_CUSTOM_OPENAI_PROVIDER, models: [...DEFAULT_CUSTOM_OPENAI_PROVIDER.models]}];
         this.customScriptProviders = [];
         this.compositeTranslationProviders = [];
         this.favoriteServices = [];

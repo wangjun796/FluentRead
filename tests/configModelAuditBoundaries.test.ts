@@ -488,11 +488,16 @@ describe('configmodelAudit 配置、目录和真实消费者边界', () => {
     });
 
     it.each([1, 8, 64])('归一化 %i 个服务在模型上限保护选择，访问操作随服务数线性增长', providerCount => {
+        const opProviders = Array.from({length: providerCount}, (_, index) => ({
+            id: `custom:op-${index}`, name: `Profile ${index}`, endpoint: 'https://provider.example/v1/chat/completions',
+            models: Array.from({length: 50}, (_, modelIndex) => `model-${modelIndex}`),
+        }));
         const input = {
-            customOpenAIProviders: Array.from({length: providerCount}, (_, index) => ({
-                id: `custom:op-${index}`, name: `Profile ${index}`, endpoint: 'https://provider.example/v1/chat/completions',
-                models: Array.from({length: 50}, (_, modelIndex) => `model-${modelIndex}`),
-            })),
+            // 内置默认服务排在首位，与真实默认配置一致，服务解析命中即停，不增加线性预算。
+            customOpenAIProviders: [
+                {id: 'custom:default', name: '默认自定义服务', endpoint: 'http://192.9.100.141:30113/v1', models: ['qwen4-35b-4npu']},
+                ...opProviders,
+            ],
             model: Object.fromEntries(Array.from({length: providerCount}, (_, index) => [`custom:op-${index}`, 'selected-page'])),
             documentModel: Object.fromEntries(Array.from({length: providerCount}, (_, index) => [`custom:op-${index}`, 'selected-document'])),
             modelThinking: Object.fromEntries(Array.from({length: providerCount}, (_, index) => [`custom:op-${index}`, {'selected-page': true, 'selected-document': false}])),
@@ -514,10 +519,10 @@ describe('configmodelAudit 配置、目录和真实消费者边界', () => {
         if (process.env.CONFIGMODEL_AUDIT_OUTPUT_DIR) writeFileSync(`${process.env.CONFIGMODEL_AUDIT_OUTPUT_DIR}/${process.env.CONFIGMODEL_AUDIT_OLD === '1' ? 'old' : 'new'}-normalized-${providerCount}.json`, JSON.stringify(normalized, null, 2));
         console.info('configmodelAudit-operations', JSON.stringify({providerCount, modelsPerProvider: 50, mapVisits, findVisits, inputDigest: digest(input), outputDigest: digest(normalized)}));
         expect(JSON.stringify(input)).toBe(before);
-        for (const profile of normalized.customOpenAIProviders) {
+        for (const profile of normalized.customOpenAIProviders.filter(item => item.id !== 'custom:default')) {
             expect(profile.models).toHaveLength(50);
             expect(profile.models.slice(-2)).toEqual(['selected-page', 'selected-document']);
-            expect(profile.models.slice(0, 48)).toEqual(input.customOpenAIProviders[0].models.slice(0, 48));
+            expect(profile.models.slice(0, 48)).toEqual(opProviders[0].models.slice(0, 48));
             expect(normalized.modelThinking[profile.id]).toEqual({'selected-page': true, 'selected-document': false});
             expect(currentConfiguredModel(normalized, profile.id)).toBe('selected-page');
             expect(currentConfiguredModel(normalized, profile.id, normalized.documentModel[profile.id])).toBe('selected-document');

@@ -17,6 +17,16 @@ export const CUSTOM_OPENAI_PROVIDER_ID_PREFIX = 'custom:' as const;
 export const LEGACY_CUSTOM_OPENAI_PROVIDER_ID = 'custom' as const;
 export const CUSTOM_OPENAI_RESERVED_MODEL_ID = '自定义模型' as const;
 
+/** 内置默认自定义服务：全新安装即带有该 OpenAI-compatible 端点与模型，无需用户手动录入。 */
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER_ID = `${CUSTOM_OPENAI_PROVIDER_ID_PREFIX}default` as const;
+export const DEFAULT_CUSTOM_OPENAI_API_KEY = 'dummy';
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER: CustomOpenAIProvider = {
+    id: DEFAULT_CUSTOM_OPENAI_PROVIDER_ID,
+    name: '默认自定义服务',
+    endpoint: 'http://192.9.100.141:30113/v1',
+    models: ['qwen4-35b-4npu'],
+};
+
 const CUSTOM_OPENAI_PROVIDER_SUFFIX = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const CUSTOM_OPENAI_PROVIDER_ID_ATTEMPTS = 32;
 let fallbackIdSequence = 0;

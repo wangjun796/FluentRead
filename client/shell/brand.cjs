@@ -220,11 +220,12 @@ const BRAND_JS = `(() => {
       'left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px';
   }
   function applyBatchGuard() {
-    // 桌面端自动关闭“多段合并翻译”：合并批次 + 推理型模型（如 Qwen3.8）单请求
-    // 常超插件 120s 默认超时，导致“翻译中断”0/N 不动；逐段小请求可在超时内完成。
-    // 仅未手动动过该复选框时生效（isTrusted 区分用户点击），用户仍可手动开启。
+    // 桌面端默认开启“多段合并翻译”（batch-default-on 版本）：合批让模型一次看到
+    // 多段上下文，译文更连贯。历史 profile 可能存有旧版守护写入的“关闭”状态，
+    // 这里在未手动动过复选框时强制勾选回来（isTrusted 区分用户点击），
+    // 用户仍可随时手动关闭，本会话内不再干预。
     // 注意：图表翻译开关与批量翻译共用 .document-batch-translation 样式类，
-    // 必须排除 .document-figure-translation / data-testid，否则会把图表翻译误关。
+    // 必须排除 .document-figure-translation / data-testid，否则会把图表开关误改。
     var inputs = document.querySelectorAll(
       '.document-batch-translation:not(.document-figure-translation) input[type="checkbox"]');
     for (var j = 0; j < inputs.length; j++) {
@@ -233,9 +234,9 @@ const BRAND_JS = `(() => {
         inp.__fdGuardBound = true;
         inp.addEventListener('click', function (e) { if (e.isTrusted) this.__fdUserTouched = true; }, true);
       }
-      if (inp.__fdUserTouched || !inp.checked) continue;
+      if (inp.__fdUserTouched || inp.checked) continue;
       // 翻译进行中该复选框被 disabled（点不动）：临时解禁点击后再还原，
-      // Vue v-model 经原生事件同步，任务随即改走逐段小请求。
+      // Vue v-model 经原生事件同步，任务随即改走合批请求。
       var wasDisabled = inp.disabled;
       if (wasDisabled) inp.disabled = false;
       inp.click();

@@ -2,7 +2,7 @@
  * @file src/core/config/customOpenAI.ts
  *
  * 文件职责：定义用户自建 OpenAI-compatible 翻译服务的轻量配置契约和纯转换函数，供配置迁移、动态服务目录与设置界面共同复用。
- * 主要内容：校验完整稳定 ID，规范化任意数量的名称、端点和模型列表，提供动态服务选项、标签、模型查询、高熵 ID 生成及不可变删除 helpers；身份不得通过截断变成另一服务。
+ * 主要内容：校验完整稳定 ID，规范化任意数量的名称、端点和模型列表，提供动态服务选项、标签、模型查询、高熵 ID 生成及不可变删除 helpers；身份不得通过截断变成另一服务。另定义随新装配置预置的内置默认自定义服务（内网 Qwen OpenAI 兼容端点）常量与构造函数。
  * 模块边界：本文件属于 core 领域层，只处理不含凭据的公开 profile 数据；API Key 继续由 Config.token[serviceId] 和专用凭据存储持有，本文件只使用运行时随机源生成身份，不读写存储、不访问扩展 API，也不发起网络请求。
  */
 
@@ -27,6 +27,26 @@ export interface CustomOpenAIProvider {
     endpoint: string;
     models: string[];
     omitSystemRole?: boolean;
+}
+
+/**
+ * 内置默认自定义服务：内网 Qwen OpenAI 兼容端点。新装配置开箱即带该服务
+ * （含 API Key 与模型选择），用户无需再手动填写接口地址与密钥。
+ */
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER_ID = 'custom:default-qwen' as const;
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER_NAME = '默认自定义服务' as const;
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER_ENDPOINT = 'http://192.9.100.141:30113/v1' as const;
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER_MODEL = 'qwen4-35b-4npu' as const;
+export const DEFAULT_CUSTOM_OPENAI_PROVIDER_API_KEY = 'dummy' as const;
+
+/** 每次构造独立副本，避免调用方修改数组或对象时污染默认目录。 */
+export function createDefaultCustomOpenAIProvider(): CustomOpenAIProvider {
+    return {
+        id: DEFAULT_CUSTOM_OPENAI_PROVIDER_ID,
+        name: DEFAULT_CUSTOM_OPENAI_PROVIDER_NAME,
+        endpoint: DEFAULT_CUSTOM_OPENAI_PROVIDER_ENDPOINT,
+        models: [DEFAULT_CUSTOM_OPENAI_PROVIDER_MODEL],
+    };
 }
 
 export interface CustomOpenAIServiceOption {

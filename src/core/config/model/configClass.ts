@@ -27,7 +27,14 @@ import {
     type WholePageTranslateFallback,
 } from '../wholePageTranslate';
 import type {CompositeTranslationProvider} from '../compositeTranslation';
-import {LEGACY_CUSTOM_OPENAI_PROVIDER_ID, type CustomOpenAIProvider} from '../customOpenAI';
+import {
+    createDefaultCustomOpenAIProvider,
+    DEFAULT_CUSTOM_OPENAI_PROVIDER_API_KEY,
+    DEFAULT_CUSTOM_OPENAI_PROVIDER_ID,
+    DEFAULT_CUSTOM_OPENAI_PROVIDER_MODEL,
+    LEGACY_CUSTOM_OPENAI_PROVIDER_ID,
+    type CustomOpenAIProvider,
+} from '../customOpenAI';
 import type {CustomScriptProvider} from '../customScriptProvider';
 import {DEFAULT_DEEPL_API_PLAN, type DeepLApiPlan} from '../deepl';
 import {defaultDictionaryWorkspace, type DictionaryWorkspace} from '../dictionaryWorkspace';
@@ -168,12 +175,14 @@ import type {
 const DEFAULT_SYSTEM_ROLES: Readonly<IMapping> = (() => {
     const roles: IMapping = {};
     for (const key of Object.keys(services)) roles[key] = defaultOption.system_role;
+    roles[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID] = defaultOption.system_role;
     return roles;
 })();
 
 const DEFAULT_USER_ROLES: Readonly<IMapping> = (() => {
     const roles: IMapping = {};
     for (const key of Object.keys(services)) roles[key] = defaultOption.user_role;
+    roles[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID] = defaultOption.user_role;
     return roles;
 })();
 
@@ -182,6 +191,7 @@ const DEFAULT_MODEL_MAP: Readonly<IMapping> = (() => {
     defaultModels.forEach((model, service) => {
         if (service !== LEGACY_CUSTOM_OPENAI_PROVIDER_ID) map[service] = model;
     });
+    map[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID] = DEFAULT_CUSTOM_OPENAI_PROVIDER_MODEL;
     return map;
 })();
 
@@ -540,7 +550,7 @@ export class Config {
         this.videoSubtitleOffsetMs = 0;
         this.videoSubtitleAppearance = normalizeVideoSubtitleAppearance(DEFAULT_VIDEO_SUBTITLE_APPEARANCE);
         this.videoSentenceLearningAppearance = normalizeVideoSentenceLearningAppearance(DEFAULT_VIDEO_SENTENCE_LEARNING_APPEARANCE);
-        this.token = {};
+        this.token = {[DEFAULT_CUSTOM_OPENAI_PROVIDER_ID]: DEFAULT_CUSTOM_OPENAI_PROVIDER_API_KEY};
         this.apiKeys = {};
         this.apiKeyRotationEnabled = {};
         this.secret = {};
@@ -560,7 +570,7 @@ export class Config {
         this.customModels = {};
         this.modelThinking = {};
         this.smartRouting = normalizeSmartRoutingPreferences(DEFAULT_SMART_ROUTING_PREFERENCES);
-        this.customOpenAIProviders = [];
+        this.customOpenAIProviders = [createDefaultCustomOpenAIProvider()];
         this.customScriptProviders = [];
         this.compositeTranslationProviders = [];
         this.favoriteServices = [];

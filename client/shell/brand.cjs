@@ -28,6 +28,10 @@ img[src*="/icon/"] { display: none !important; }
 .toolbar-settings-toggle,
 .read-along-trigger,
 .document-settings-button { display: none !important; }
+/* 离线版：设置页服务目录只保留自定义服务（custom/custom:/custom-script:），
+   内置外部服务一律隐藏（属性匹配，不依赖文案，作为 JS 文本过滤的兜底）。 */
+.library-item:has(.library-select:not([data-service-value^="custom"])) { display: none !important; }
+.directory-section:not(:has(.library-select[data-service-value^="custom"])) { display: none !important; }
 `;
 
 const BRAND_JS = `(() => {
@@ -243,7 +247,40 @@ const BRAND_JS = `(() => {
       if (wasDisabled) inp.disabled = true;
     }
   }
-  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); applyHomeGuard(); }
+  // 内置外部服务显示名目录（与 src/core/config/catalog/options.ts 中文原文对齐）。
+  // 离线版：运行主机不能连外网，翻译服务下拉一律隐藏内置服务，只留自定义服务。
+  var BUILTIN_SERVICE_LABELS = new Set([
+    '机器翻译', '云服务厂商', 'AI翻译', '免费翻译服务组合', 'B站翻译', 'MyMemory', '微软翻译',
+    '谷歌翻译', 'DeepL', 'DeepLX', '小牛翻译', '有道翻译', '浏览器内置翻译', '本地模型翻译',
+    '腾讯云翻译', '谷歌云翻译', 'Azure 翻译', '阿里云机器翻译', '百度翻译', '火山引擎翻译',
+    'DeepSeek', '千问/Qwen', '字节豆包', '月之暗面/Kimi', '智谱/GLM', '腾讯混元模型',
+    '腾讯混元翻译', '文心一言', 'MiniMax', '小米 MiMo', '阶跃星辰', 'OpenAI', 'ChatGPT 套餐',
+    'Gemini', 'Claude', 'Grok (X.AI)', '硅基流动', 'New API', '无问芯穹', 'OpenRouter', 'Groq',
+    'Azure', 'Mistral AI', 'Cohere', 'Cerebras', 'Together AI', 'Fireworks AI', 'DeepInfra',
+    'Perplexity', 'Runcrate', 'CloudGPU', 'Cheaper Inference', 'cheapaimodel', 'Ollama',
+    'Rapid-MLX',
+  ]);
+  function isBuiltinServiceLabel(text) {
+    if (!text) return false;
+    if (BUILTIN_SERVICE_LABELS.has(text)) return true;
+    // “跟随默认 · 某服务”：默认服务多为内置免费组合，离线环境同样不可用
+    if (text.indexOf('跟随默认') === 0) return true;
+    // 官方免费试用类服务（如 “Ours 大模型翻译（免费试用）”）
+    if (text.indexOf('免费试用') >= 0) return true;
+    return false;
+  }
+  function applyServiceGuard() {
+    // 各“翻译服务”下拉（ElSelect popper 挂到 .document-app / .document-settings-dialog，
+    // li.el-select-dropdown__item 无 data-value，只能按精确文本匹配）。
+    // 目标语言/模型下拉的选项名不会命中内置服务名，不受影响。
+    var items = document.querySelectorAll('.el-select-dropdown__item');
+    for (var i = 0; i < items.length; i++) {
+      var li = items[i];
+      var hidden = isBuiltinServiceLabel((li.textContent || '').trim());
+      li.style.setProperty('display', hidden ? 'none' : '', 'important');
+    }
+  }
+  function applyAll() { applyBrand(); applyFooter(); applyText(); applyOptionsSimplify(); applyBatchGuard(); applyHomeGuard(); applyServiceGuard(); }
   var timer = 0;
   new MutationObserver(function () {
     clearTimeout(timer);
